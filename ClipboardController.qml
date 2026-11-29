@@ -22,6 +22,8 @@ Item {
   // (Clipboard.previewablePaths): filled by one stat after the history is
   // read, so a row shows its picture only once its file has passed.
   property var previewable: ({})
+  // When each image was copied ({ path: mtime }), from the same stat.
+  property var imageTimes: ({})
   // "idle" until read this open, then "loading", "ready", "missing" (no
   // history file, or Omarchy's helpers are not installed) or "error".
   property string status: "idle"
@@ -76,6 +78,7 @@ Item {
       activeWindowProc.running = true
     }
     clip.previewable = ({})
+    clip.imageTimes = ({})
     clip.historyRead = false
     clip.helpersChecked = false
     helperProc.command = Clipboard.helpersCheckCommand(clip.binDir)
@@ -109,7 +112,7 @@ Item {
   }
 
   function rows(query) {
-    return clip.status === "ready" ? Clipboard.clipboardRows(clip.entries, query, clip.previewable, clip.filter.id) : []
+    return clip.status === "ready" ? Clipboard.clipboardRows(clip.entries, query, clip.previewable, clip.filter.id, clip.imageTimes) : []
   }
 
   function cycleFilter() {
@@ -193,6 +196,7 @@ Item {
       clip.readThisOpen = false
       clip.entries = []
       clip.previewable = ({})
+      clip.imageTimes = ({})
       clip.status = "idle"
       clip.pasteMode = "app"
     }
@@ -238,6 +242,7 @@ Item {
       }
       if (exitStatus) return
       clip.previewable = Clipboard.previewablePaths(imageStatOut.text || "", clip.entries, Clipboard.MAX_IMAGE_BYTES)
+      clip.imageTimes = Clipboard.imageTimes(imageStatOut.text || "", clip.entries)
       if (clip.menu.activeTab === "clipboard") clip.menu.rebuildDisplay(true)
     }
   }

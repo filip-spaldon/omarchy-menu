@@ -376,9 +376,27 @@ function textIcon(entry) {
   return TEXT_ICON
 }
 
-function imageDetail(entry) {
+// When a copy was made, from its file's mtime (seconds): relative while
+// recent ("5 min ago"), the date and time after a week ("26 Nov 2026 15:42").
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+function ageText(seconds, nowMs) {
+  if (typeof seconds !== "number" || !isFinite(seconds) || seconds <= 0) return ""
+  const now = typeof nowMs === "number" ? nowMs : Date.now()
+  const age = Math.max(0, Math.floor(now / 1000 - seconds))
+  if (age < 60) return "just now"
+  if (age < 3600) return Math.floor(age / 60) + " min ago"
+  if (age < 86400) return Math.floor(age / 3600) + " h ago"
+  if (age < 7 * 86400) return Math.floor(age / 86400) + " d ago"
+  const d = new Date(seconds * 1000)
+  const pad = n => (n < 10 ? "0" : "") + n
+  return d.getDate() + " " + MONTHS[d.getMonth()] + " " + d.getFullYear() + " " + pad(d.getHours()) + ":" + pad(d.getMinutes())
+}
+
+function imageDetail(entry, times, nowMs) {
   const parts = ["Image", entry.mime]
-  if (entry.capturedAt) parts.push(entry.capturedAt)
+  const when = times ? ageText(times[entry.path], nowMs) : ""
+  if (when) parts.push(when)
+  else if (entry.capturedAt) parts.push(entry.capturedAt)
   return parts.join(" · ")
 }
 
@@ -395,13 +413,41 @@ function imageStatCommand(entries) {
         && paths.indexOf(entry.path) < 0) paths.push(entry.path)
   }
   if (paths.length === 0) return null
-  return ["timeout", "-k", "1", "3", "stat", "--printf", "%f\t%s\t%n\\0", "--"].concat(paths)
+  return ["timeout", "-k", "1", "3", "stat", "--printf", "%f\t%s\t%Y\t%n\\0", "--"].concat(paths)
 }
 
 const S_IFMT = 0xF000
 const S_IFREG = 0x8000
 const SIZE_PATTERN = /^[0-9]+$/
 const MODE_PATTERN = /^[0-9a-f]{1,8}$/
+
+// One stat record: mode, size, mtime (seconds), path; null if malformed.
+// The path is everything after the third tab.
+function statRecord(record) {
+  const a = record.indexOf("\t")
+  const b = a < 0 ? -1 : record.indexOf("\t", a + 1)
+  const c = b < 0 ? -1 : record.indexOf("\t", b + 1)
+  if (c < 0) return null
+  const mode = record.slice(0, a), size = record.slice(a + 1, b), mtime = record.slice(b + 1, c)
+  if (!MODE_PATTERN.test(mode) || !SIZE_PATTERN.test(size) || !SIZE_PATTERN.test(mtime)) return null
+  return { mode: parseInt(mode, 16), bytes: Number(size), mtime: Number(mtime), path: record.slice(c + 1) }
+}
+
+function statRecords(statText) {
+  // The piece after the last NUL is an unfinished record (a stat cut off by
+  // its deadline), never a whole one.
+  return String(statText || "").split("\u0000").slice(0, -1).map(statRecord).filter(r => r !== null)
+}
+
+// imageStatCommand's output to { path: mtime } for the asked-about images:
+// when each was copied, for the row's detail.
+function imageTimes(statText, entries) {
+  const asked = {}
+  for (const entry of entries || []) if (entry.type === "image" && typeof entry.path === "string") asked[entry.path] = true
+  const times = {}
+  for (const r of statRecords(statText)) if (asked[r.path] === true && r.mtime > 0) times[r.path] = r.mtime
+  return times
+}
 
 // imageStatCommand's output to { path: true } for the files a thumbnail may
 // be drawn from: regular files (not a symlink, FIFO or device, which could
@@ -412,19 +458,9 @@ function previewablePaths(statText, entries, maxBytes) {
   const asked = {}
   for (const entry of entries || []) if (entry.type === "image" && typeof entry.path === "string") asked[entry.path] = true
   const previewable = {}
-  // The piece after the last NUL is an unfinished record (a stat cut off by
-  // its deadline), never a whole one.
-  const records = String(statText || "").split("\u0000").slice(0, -1)
-  for (const record of records) {
-    const first = record.indexOf("\t")
-    const second = first < 0 ? -1 : record.indexOf("\t", first + 1)
-    if (second < 0) continue
-    const mode = record.slice(0, first)
-    const size = record.slice(first + 1, second)
-    const path = record.slice(second + 1)
-    if (!MODE_PATTERN.test(mode) || !SIZE_PATTERN.test(size) || asked[path] !== true) continue
-    const bytes = Number(size)
-    if ((parseInt(mode, 16) & S_IFMT) === S_IFREG && bytes > 0 && bytes <= limit) previewable[path] = true
+  for (const r of statRecords(statText)) {
+    if (asked[r.path] !== true) continue
+    if ((r.mode & S_IFMT) === S_IFREG && r.bytes > 0 && r.bytes <= limit) previewable[r.path] = true
   }
   return previewable
 }
@@ -441,7 +477,7 @@ function imageSource(path) {
 // controller looks the entry up again when it is acted on.
 // `previewable` (previewablePaths) decides which images get a thumbnail:
 // `imagePath` is their file, "" on every other row.
-function toClipboardRow(entry, previewable) {
+function toClipboardRow(entry, previewable, times, nowMs) {
   const isImage = entry.type === "image"
   const imageReady = isImage && previewable && previewable[entry.path] === true
   return {
@@ -454,7 +490,7 @@ function toClipboardRow(entry, previewable) {
     appId: "",
     label: isImage ? (entry.capturedAt ? "Image from " + entry.capturedAt : "Image") : textLabel(entry.text),
     target: String(entry.index),
-    detail: isImage ? imageDetail(entry) : textDetail(entry),
+    detail: isImage ? imageDetail(entry, times, nowMs) : textDetail(entry),
     path: "",
     imagePath: imageReady ? entry.path : "",
     // A colour entry's swatch, Qt "#AARRGGBB" from colorSwatch; "" otherwise.
@@ -469,9 +505,10 @@ function toClipboardRow(entry, previewable) {
 }
 
 // `filterId` is a FILTERS id; anything else (or none) shows every type.
-function clipboardRows(entries, query, previewable, filterId) {
+function clipboardRows(entries, query, previewable, filterId, times) {
+  const nowMs = Date.now()
   return (entries || []).filter(entry => matchesFilter(entry, filterId) && matches(entry, query))
-    .map(entry => toClipboardRow(entry, previewable))
+    .map(entry => toClipboardRow(entry, previewable, times, nowMs))
 }
 
 function entryAt(entries, index) {
@@ -616,6 +653,8 @@ if (typeof module !== "undefined") {
     entryAt,
     imageStatCommand,
     previewablePaths,
+    imageTimes,
+    ageText,
     imageSource,
     actionFor,
     TERMINAL_CLASSES,

@@ -1255,24 +1255,33 @@ eq(Windows.focusCommand(""), null, "an empty address is refused")
 
   // Image previews: one stat per read decides which files may be drawn.
   const webp = dir + "sub/c.webp"
-  eq(Clipboard.imageStatCommand(entries), ["timeout", "-k", "1", "3", "stat", "--printf", "%f\t%s\t%n\\0", "--", png, webp],
+  eq(Clipboard.imageStatCommand(entries), ["timeout", "-k", "1", "3", "stat", "--printf", "%f\t%s\t%Y\t%n\\0", "--", png, webp],
      "one bounded stat of the image files, symlinks not followed")
   eq(Clipboard.imageStatCommand(entries.filter(e => e.type === "text")), null, "no image, no stat")
   eq(Clipboard.imageStatCommand([entries[2], entries[2]]).slice(-1), [png], "a file is asked about once")
   const big = Clipboard.MAX_IMAGE_BYTES
-  const statText = ["81a4\t1234\t" + png, "a1ff\t20\t" + webp].join("\u0000") + "\u0000"
+  const statText = ["81a4\t1234\t1700000000\t" + png, "a1ff\t20\t1700000000\t" + webp].join("\u0000") + "\u0000"
   eq(Clipboard.previewablePaths(statText, entries), { [png]: true }, "a regular file passes, a symlink does not")
-  eq(Clipboard.previewablePaths("81a4\t" + (big + 1) + "\t" + png + "\u0000", entries), {}, "a file over the cap is not drawn")
-  eq(Clipboard.previewablePaths("81a4\t" + big + "\t" + png + "\u0000", entries), { [png]: true }, "a file at the cap is")
-  eq(Clipboard.previewablePaths("81a4\t0\t" + png + "\u0000", entries), {}, "an empty file is not drawn")
-  eq(Clipboard.previewablePaths("11a4\t10\t" + png + "\u0000" + "21a4\t10\t" + webp + "\u0000", entries), {},
+  eq(Clipboard.previewablePaths("81a4\t" + (big + 1) + "\t1700000000\t" + png + "\u0000", entries), {}, "a file over the cap is not drawn")
+  eq(Clipboard.previewablePaths("81a4\t" + big + "\t1700000000\t" + png + "\u0000", entries), { [png]: true }, "a file at the cap is")
+  eq(Clipboard.previewablePaths("81a4\t0\t1700000000\t" + png + "\u0000", entries), {}, "an empty file is not drawn")
+  eq(Clipboard.previewablePaths("11a4\t10\t1700000000\t" + png + "\u0000" + "21a4\t10\t1700000000\t" + webp + "\u0000", entries), {},
      "a FIFO or a device is never handed to the decoder")
-  eq(Clipboard.previewablePaths("81a4\t10\t/etc/passwd\u0000", entries), {}, "a path nobody asked about is ignored")
-  eq(Clipboard.previewablePaths("81a4\t10\t" + png, entries), {}, "an unfinished record is ignored")
-  eq(Clipboard.previewablePaths("zz\t10\t" + png + "\u0000" + "81a4\t-1\t" + png + "\u0000", entries), {},
+  eq(Clipboard.previewablePaths("81a4\t10\t1700000000\t/etc/passwd\u0000", entries), {}, "a path nobody asked about is ignored")
+  eq(Clipboard.previewablePaths("81a4\t10\t1700000000\t" + png, entries), {}, "an unfinished record is ignored")
+  eq(Clipboard.previewablePaths("zz\t10\t1700000000\t" + png + "\u0000" + "81a4\t-1\t1700000000\t" + png + "\u0000", entries), {},
      "malformed records are ignored")
-  eq(Clipboard.previewablePaths("81a4\t10\t" + png + "\u0000", entries, 5), {}, "the cap can be given")
+  eq(Clipboard.previewablePaths("81a4\t10\t1700000000\t" + png + "\u0000", entries, 5), {}, "the cap can be given")
   eq(Clipboard.previewablePaths(null, entries), {}, "no output, no previews")
+  eq(Clipboard.imageTimes("81a4\t10\t1700000000\t" + png + "\u0000", entries), { [png]: 1700000000 }, "image copy time from mtime")
+  const now = 1700000000 * 1000
+  eq(Clipboard.ageText(1700000000 - 30, now), "just now", "seconds ago")
+  eq(Clipboard.ageText(1700000000 - 300, now), "5 min ago", "minutes ago")
+  eq(Clipboard.ageText(1700000000 - 7200, now), "2 h ago", "hours ago")
+  eq(Clipboard.ageText(1700000000 - 3 * 86400, now), "3 d ago", "days ago")
+  assert(/^\d{1,2} [A-Z][a-z]{2} \d{4} \d\d:\d\d$/.test(Clipboard.ageText(1700000000 - 30 * 86400, now)), "older: date and time")
+  assert(/Image · image\/png · 2 h ago/.test(Clipboard.clipboardRows(entries, "png", { [png]: true }, "all", { [png]: Math.floor(Date.now() / 1000) - 7200 })[0].detail),
+         "an image row says when it was copied")
   eq(Clipboard.imageSource("/a b/x#1?.png"), "file:///a%20b/x%231%3F.png", "an image URL encodes every segment")
   eq(Clipboard.imageSource("relative.png"), "", "a relative path has no URL")
 
@@ -1421,7 +1430,7 @@ eq(Windows.focusCommand(""), null, "an empty address is refused")
   // The full footer (the looks also have a short one, which says ^F).
   const fullFooter = menuSource.slice(menuSource.indexOf("function fullFooterHints"))
   assert(/Ctrl\+F type/.test(fullFooter.match(/activeTab === "clipboard"\)\s*return "[^"]*"/)[0]), "footer mentions Ctrl+F")
-  assert(/clipboardRows\(clip\.entries, query, clip\.previewable, clip\.filter\.id\)/.test(controller), "rows use the filter")
+  assert(/clipboardRows\(clip\.entries, query, clip\.previewable, clip\.filter\.id, clip\.imageTimes\)/.test(controller), "rows use the filter")
   assert(controller.indexOf("Clipboard.activeWindowCommand()") >= 0
          && /clip\.previewable, clip\.pasteMode\)/.test(controller)
          && /Clipboard\.pasteModeFor\(activeWindowOut\.text/.test(controller), "paste follows the window under the launcher")
