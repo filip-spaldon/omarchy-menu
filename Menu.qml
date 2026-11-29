@@ -13,6 +13,7 @@ import "Looks.js" as Looks
 import "Tabs.js" as Tabs
 import "AllTiles.js" as AllTiles
 import "Pinned.js" as Pinned
+import "AppCategories.js" as AppCategories
 import "FileSearch.js" as FileSearch
 import "Clipboard.js" as Clipboard
 import "SystemShortcuts.js" as SystemShortcuts
@@ -363,6 +364,31 @@ Item {
     root.rebuildDisplay()
     var at = root.indexOfAppRow(itemId, true)
     if (at >= 0) root.selectedIndex = at
+  }
+
+  // state.json "appCategories" (Settings.appCategories): the Apps tab's
+  // category filter, off by default. On, the groups its apps are in
+  // (AppCategories.js) are a row of chips under the tabs, drawn by FileBar in
+  // every look; Ctrl+F cycles them, a click picks one, and every open starts
+  // on All. Typing searches within the chosen group, and the pinned strip is
+  // All's alone. appCategoryChoices is what mergeAppRows found on offer.
+  property bool appCategories: false
+  property string appCategory: AppCategories.ALL
+  property var appCategoryChoices: AppCategories.shownGroups([])
+
+  function setAppCategory(id) {
+    if (!root.appCategories) return
+    var next = AppCategories.keptGroup(root.appCategoryChoices, id)
+    if (next === root.appCategory) return
+    panel.freezeCardTop()
+    root.appCategory = next
+    if (root.activeTab !== "apps") return
+    root.selectedIndex = 0
+    root.rebuildDisplay()
+  }
+
+  function cycleAppCategory() {
+    root.setAppCategory(AppCategories.nextGroup(root.appCategoryChoices, root.appCategory))
   }
   readonly property string cacheHome: Quickshell.env("XDG_CACHE_HOME") || (root.homeDir + "/.cache")
   readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (root.homeDir + "/.local/state")) + "/omarchy-menu-omni"
@@ -843,7 +869,8 @@ Item {
       canReorder: !!app && app.section === root.pinnedSection && root.pinnedCount > 1,
       appsView: root.appsView,
       allAppsView: root.allAppsView,
-      hasRoots: fileCtl.hasRoots
+      hasRoots: fileCtl.hasRoots,
+      appCategories: root.appCategories
     })
   }
 
@@ -865,6 +892,8 @@ Item {
   readonly property int wayfinderMoveMs: 140
   readonly property bool clipboardBarShown: root.tabsActive && !aiCtl.isAiMode && !root.commandMode
     && root.activeTab === "clipboard"
+  readonly property bool appCategoryBarShown: root.appCategories && root.tabsActive && !aiCtl.isAiMode
+    && !root.commandMode && root.activeTab === "apps"
   readonly property int resultCount: displayModel.count
   readonly property bool fileBarShown: root.tabsActive && !aiCtl.isAiMode && !root.commandMode
     && (root.activeTab === "files" || root.activeTab === "folders")
@@ -931,7 +960,8 @@ Item {
       var pinned = !!app && Pinned.isPinned(root.pinnedApps, app.appId)
       return "Enter open/switch · Shift+Enter new · Ctrl+P " + (pinned ? "unpin" : "pin")
         + (app && app.section === root.pinnedSection && root.pinnedCount > 1 ? " · Ctrl+Shift+←→ reorder" : "")
-        + " · Ctrl+G " + (root.appsView === "grid" ? "list" : "grid") + " · Del uninstall · Tab next tab · Esc close"
+        + " · Ctrl+G " + (root.appsView === "grid" ? "list" : "grid") + (root.appCategories ? " · Ctrl+F category" : "")
+        + " · Del uninstall · Tab next tab · Esc close"
     }
     if (root.activeTab === "windows")
       return "Enter go to window · type to filter by title, app or workspace · Tab next tab · Esc close"
@@ -1515,12 +1545,27 @@ Item {
     Quickshell.execDetached([root.omarchyPath + "/bin/omarchy-remove-launcher-entry", id, String(label || id)])
   }
 
+  // A desktop entry's Categories as plain strings. The shared AppLibrary and
+  // the fallback both hand over Quickshell DesktopEntry objects (the fallback
+  // reads DesktopEntries itself), whose `categories` is a string list, so
+  // neither parses Categories= by hand. An unreadable list is no categories,
+  // which puts the app in Other.
+  function entryCategories(entry) {
+    var out = []
+    try {
+      var list = entry.categories
+      for (var i = 0; list && i < list.length; i++) out.push(String(list[i]))
+    } catch (e) { }
+    return out
+  }
+
   // The apps provider is QML-native: rows come from the shared AppLibrary
   // (DesktopEntries) instead of a bash enumeration, so they carry image
   // icons, launch feedback, and uninstall support like the launcher.
   function mergeAppRows() {
     var rows = root.appLibrary ? root.appLibrary.sortedEntries("") : root.fallbackAppEntries()
     var appRows = []
+    var appGroups = []
     for (var j = 0; j < rows.length; j++) {
       var entry = rows[j].entry
       var appId = String(entry.id || "")
@@ -1530,6 +1575,10 @@ Item {
       try {
         if (entry.keywords && typeof entry.keywords.join === "function") aliases = aliases.concat(entry.keywords)
       } catch (e) { }
+      // The category filter's groups. An item field read by appTabRows, not
+      // a row role: displayRow leaves it out.
+      var groups = AppCategories.groupsFor(root.entryCategories(entry))
+      appGroups.push(groups)
       appRows.push({
         id: "apps." + appId,
         parent: "apps",
@@ -1548,13 +1597,20 @@ Item {
         when: "",
         checked: "",
         disabled: "",
-        order: 0
+        order: 0,
+        appGroups: groups
       })
     }
 
     var merged = MenuModel.mergeAppRows(root.items, root.itemOrder, appRows)
     root.items = merged.items
     root.itemOrder = merged.itemOrder
+    // The groups on offer follow the apps (replaced only when they changed:
+    // a new list rebuilds every chip); a group whose last app went falls
+    // back to All.
+    var choices = AppCategories.shownGroups(appGroups)
+    if (JSON.stringify(choices) !== JSON.stringify(root.appCategoryChoices)) root.appCategoryChoices = choices
+    root.appCategory = AppCategories.keptGroup(root.appCategoryChoices, root.appCategory)
     if (root.opened) root.rebuildDisplay()
   }
 
@@ -2361,11 +2417,14 @@ Item {
   // The Apps tab: every application, alphabetical, or the matches for the
   // query, best first. DesktopEntries can reorder its values when an
   // application starts, so the order is imposed here rather than inherited.
-  function appTabRows(query) {
+  // group: the Apps tab's category (AppCategories.js); All's section passes
+  // none and lists every app.
+  function appTabRows(query, group) {
     var rows = []
     for (var i = 0; i < root.itemOrder.length; i++) {
       var entry = root.item(root.itemOrder[i])
       if (!entry || entry.kind !== "app") continue
+      if (group && !AppCategories.inGroup(entry.appGroups, group)) continue
       if (query && !root.matchesQuery(entry, query)) continue
       rows.push(root.displayRow(entry, entry.description, query ? root.searchScore(entry, query) : 0))
     }
@@ -2492,11 +2551,15 @@ Item {
       rows = active === "root" ? [] : root.systemTabRows("", active)
     else if (root.activeTab === "system") rows = root.systemTabRows(query, active)
     else if (root.activeTab === "apps") {
-      rows = root.appTabRows(query)
+      // The category filter's group, All while it is off: a search looks
+      // within it.
+      var group = root.appCategories ? root.appCategory : AppCategories.ALL
+      rows = root.appTabRows(query, group)
       // The pinned strip: only before anything is typed, where a search
-      // ranks the best match first and Enter takes it. A pinned app is also
-      // in the list under it, where alphabetical order expects it.
-      var pinned = query ? [] : root.pinnedRows()
+      // ranks the best match first and Enter takes it, and only under All. A
+      // pinned app is also in the list under it, where alphabetical order
+      // expects it.
+      var pinned = query || group !== AppCategories.ALL ? [] : root.pinnedRows()
       pinnedCount = pinned.length
       if (pinnedCount > 0 && root.appsView === "grid") {
         var pad = Pinned.gridPadding(pinnedCount, root.gridColumns)
@@ -3297,13 +3360,14 @@ Item {
     var bareSummon = place.tab === "all" && place.menu === "root"
     if (bareSummon) place = { tab: Tabs.openTabFor(root.openTab, root.tabOrder, root.disabledTabs), menu: "root" }
     root.activeTab = place.tab
-    // Type filters and where to look start over with each open, as in
-    // omarchy-find; the sort mode and the result limit are preferences and
-    // stay.
+    // Type filters, the Apps category and where to look start over with
+    // each open, as in omarchy-find; the sort mode and the result limit are
+    // preferences and stay.
     fileCtl.fileFilterIndex = 0
     fileCtl.folderFilterIndex = 0
     fileCtl.rootScope = "all"
     clipboardCtl.filterIndex = 0
+    root.appCategory = AppCategories.ALL
     fileCtl.prepare()
     root.pendingInitialMenu = place.menu
     root.openExistingMenu(place.menu)
@@ -3971,6 +4035,10 @@ Item {
           } else if (root.activeTab === "clipboard" && root.tabsActive && event.modifiers === Qt.ControlModifier
                      && event.key === Qt.Key_F) {
             clipboardCtl.cycleFilter()
+            event.accepted = true
+          } else if (root.appCategoryBarShown && event.modifiers === Qt.ControlModifier && event.key === Qt.Key_F) {
+            // Apps with the category filter on; off, Ctrl+F does nothing there.
+            root.cycleAppCategory()
             event.accepted = true
           } else if (event.key === Qt.Key_C && event.modifiers === Qt.ControlModifier && root.selectedFileRow()) {
             root.copyPath(root.selectedFileRow())

@@ -11,6 +11,7 @@ const root = path.join(__dirname, "..")
 const Tabs = require(path.join(root, "Tabs.js"))
 const AllTiles = require(path.join(root, "AllTiles.js"))
 const Pinned = require(path.join(root, "Pinned.js"))
+const AppCategories = require(path.join(root, "AppCategories.js"))
 const FileSearch = require(path.join(root, "FileSearch.js"))
 const MenuModel = require(path.join(root, "MenuModel.js"))
 const Settings = require(path.join(root, "Settings.js"))
@@ -293,6 +294,167 @@ eq(Tabs.sectionHeader("bogus"), "", "sectionHeader of an unknown id is empty")
   const one = AllTiles.layout([app("p1"), app("p2"), rest("a")], "pinned", 3, true)
   eq([one[0].lines, AllTiles.step(one, 1, 1, 3), AllTiles.step(one, 2, -1, 3)], [1, 2, 0],
      "a one-line block steps like a strip")
+}
+
+// --------------------------------------------------------- app categories --
+{
+  const fs = require("fs"), vm = require("vm")
+  const ids = groups => groups.map(g => g.id)
+
+  // A fixed set of groups in a fixed order; every label is in the module.
+  eq(ids(AppCategories.GROUPS), ["all", "development", "graphics", "internet", "office", "media", "games",
+                                 "education", "science", "system", "utilities", "settings", "other"],
+     "the category groups in their fixed order")
+  eq(AppCategories.GROUPS.map(g => g.label), ["All", "Development", "Graphics", "Internet", "Office", "Media",
+                                              "Games", "Education", "Science", "System", "Utilities", "Settings", "Other"],
+     "and their labels")
+
+  // Mapping: each freedesktop main category to its group.
+  const main = { Development: "development", Graphics: "graphics", Network: "internet", Office: "office",
+                 AudioVideo: "media", Audio: "media", Video: "media", Game: "games", Education: "education",
+                 Science: "science", System: "system", Utility: "utilities", Settings: "settings" }
+  for (const category in main) eq(AppCategories.groupsFor([category]), [main[category]], category + " is in " + main[category])
+  eq(AppCategories.groupsFor(["GTK", "Network", "WebBrowser"]), ["internet"], "additional categories go with the main one")
+  eq(AppCategories.groupsFor(["game", " Utility "]), ["games", "utilities"], "case and stray spaces are ignored")
+
+  // Several main categories: in each of their groups, once, in group order.
+  eq(AppCategories.groupsFor(["Game", "AudioVideo", "Video", "Development"]), ["development", "media", "games"],
+     "an app with several main categories is in each of their groups")
+
+  // Unknown categories, or none: Other.
+  eq(AppCategories.groupsFor(["TextEditor", "X-Omarchy"]), ["other"], "only additional or unknown categories: Other")
+  eq(AppCategories.groupsFor([]), ["other"], "no categories: Other")
+  for (const bad of [undefined, null, "Game;", 7, {}])
+    eq(AppCategories.groupsFor(bad), ["other"], "not a list is no categories: " + JSON.stringify(bad))
+  eq(AppCategories.groupsFor(["constructor", "__proto__", "toString", "all", "other", 3, null]), ["other"],
+     "object keys, group ids and non-strings are no main categories")
+
+  // The chips: All, then only the groups that hold an app.
+  const apps = [["development"], ["media", "games"], ["other"]]
+  const shown = AppCategories.shownGroups(apps)
+  eq(ids(shown), ["all", "development", "media", "games", "other"], "empty groups are hidden, All comes first")
+  eq(shown[1], { id: "development", label: "Development" }, "a chip is a group's id and label")
+  eq(ids(AppCategories.shownGroups([["games"], ["games"]])), ["all", "games"], "no Other without an app in it")
+  eq(ids(AppCategories.shownGroups([])), ["all"], "no apps: All alone")
+  eq(ids(AppCategories.shownGroups([undefined])), ["all", "other"], "an app without groups counts as Other")
+
+  // Ctrl+F, and the group kept when the apps change.
+  eq(AppCategories.nextGroup(shown, "all"), "development", "Ctrl+F steps to the next group on offer")
+  eq(AppCategories.nextGroup(shown, "development"), "media", "past the hidden ones")
+  eq(AppCategories.nextGroup(shown, "other"), "all", "and round to All")
+  eq(AppCategories.nextGroup(shown, "office"), "all", "a group not on offer steps back to All")
+  eq(AppCategories.keptGroup(shown, "games"), "games", "a group on offer is kept")
+  eq(AppCategories.keptGroup(AppCategories.shownGroups([["development"]]), "games"), "all",
+     "a group whose last app went falls back to All")
+  eq(AppCategories.keptGroup(shown, "constructor"), "all", "an id that is no group is All")
+  assert(AppCategories.inGroup(["games"], "all") && AppCategories.inGroup(["games"], "bogus"),
+         "All and an unknown id list every app")
+  assert(AppCategories.inGroup(undefined, "other") && !AppCategories.inGroup(undefined, "games"),
+         "an app without groups is listed under Other only")
+
+  // Filter and search: Menu.qml's own appTabRows, over a few apps.
+  const menuSource = fs.readFileSync(path.join(root, "Menu.qml"), "utf8")
+  const app = (id, label, description, categories) => ({ id: "apps." + id, parent: "apps", kind: "app", icon: "",
+    appIcon: "", appId: id, label, description, aliases: [], searchTerms: [], order: 0,
+    appGroups: AppCategories.groupsFor(categories) })
+  const list = [app("code", "Code", "Text Editor", ["Development", "TextEditor"]),
+                app("mpv", "mpv", "Media Player", ["AudioVideo", "Video"]),
+                app("steam", "Steam", "", ["Game", "Network"]),
+                app("vlc", "VLC media player", "Media Player", ["AudioVideo", "Player"]),
+                app("odd", "Oddity", "", [])]
+  const items = {}
+  for (const e of list) items[e.id] = e
+  const order = list.map(e => e.id)
+  const context = { AppCategories, root: {
+    itemOrder: order,
+    item: id => items[id],
+    matchesQuery: (e, q) => MenuModel.matchesQuery(e, q, true),
+    searchScore: (e, q) => MenuModel.searchScore(items, e, q),
+    displayRow: (e, detail, score) => MenuModel.displayRow(items, order, {}, {}, e, detail, score)
+  } }
+  vm.createContext(context)
+  vm.runInContext(menuSource.match(/^  function appTabRows\([^)]*\) \{[^]*?^  \}/m)[0], context)
+  const labels = (query, group) => context.appTabRows(query, group).map(r => r.label)
+  eq(labels("", "all"), ["Code", "mpv", "Oddity", "Steam", "VLC media player"], "All lists every app")
+  eq(labels("", undefined), labels("", "all"), "no group (All's section) lists every app")
+  eq(labels("", "media"), ["mpv", "VLC media player"], "a group lists its apps")
+  eq(labels("", "games"), ["Steam"], "Games")
+  eq(labels("", "internet"), ["Steam"], "a multi-category app is listed in each of its groups")
+  eq(labels("", "other"), ["Oddity"], "an app with no main category is under Other")
+  eq(labels("player", "media").sort(), ["VLC media player", "mpv"], "typing searches within the group")
+  eq(labels("player", "development"), [], "a match outside the group is not listed")
+  eq(labels("steam", "internet"), ["Steam"], "a search in another of its groups finds it")
+  eq(labels("", "bogus"), labels("", "all"), "an unknown group lists every app")
+  assert(!("appGroups" in context.appTabRows("", "all")[0]), "the groups are an item field, not a row role")
+  eq(Object.keys(context.appTabRows("", "games")[0]).sort(), Object.keys(Pinned.padRow(0, "pinned")).sort(),
+     "filtered rows keep the row role set")
+
+  // Wiring in Menu.qml: off is today's tab; on, a group, with the strip only under All.
+  assert(/var group = root\.appCategories \? root\.appCategory : AppCategories\.ALL\n\s*rows = root\.appTabRows\(query, group\)/
+         .test(menuSource), "Apps lists every app while the filter is off")
+  assert(/var pinned = query \|\| group !== AppCategories\.ALL \? \[\] : root\.pinnedRows\(\)/.test(menuSource),
+         "the pinned strip shows only under All")
+  assert(/id === "apps" \? root\.appTabRows\(query\)\n/.test(menuSource), "All's Apps section is never cut to a group")
+  assert(/clipboardCtl\.filterIndex = 0\n\s*root\.appCategory = AppCategories\.ALL/.test(menuSource),
+         "the category starts at All on every open")
+  assert(/readonly property bool appCategoryBarShown: root\.appCategories && [^\n]*\n[^\n]*root\.activeTab === "apps"/
+         .test(menuSource), "the chips show on Apps only while the filter is on")
+  assert(/root\.appCategoryBarShown && event\.modifiers === Qt\.ControlModifier && event\.key === Qt\.Key_F\) \{\n(\s*\/\/[^\n]*\n)?\s*root\.cycleAppCategory\(\)/
+         .test(menuSource), "Ctrl+F cycles the category, only while the chips show")
+  assert(/var groups = AppCategories\.groupsFor\(root\.entryCategories\(entry\)\)/.test(menuSource)
+         && /appGroups: groups\n/.test(menuSource), "every app row carries its groups")
+  assert(/var choices = AppCategories\.shownGroups\(appGroups\)\n[^\n]*root\.appCategoryChoices = choices\n\s*root\.appCategory = AppCategories\.keptGroup\(/
+         .test(menuSource), "the chips follow the apps, and a group that emptied falls back to All")
+  assert(/function setAppCategory\(id\) \{\n\s*if \(!root\.appCategories\) return/.test(menuSource), "no group is picked while off")
+  const fileBarSource = fs.readFileSync(path.join(root, "FileBar.qml"), "utf8")
+  assert(/visible: bar\.menu\.fileBarShown \|\| bar\.clipboard \|\| bar\.apps/.test(fileBarSource)
+         && /readonly property bool apps: bar\.menu\.appCategoryBarShown/.test(fileBarSource), "FileBar draws the category row")
+  assert(/bar\.apps \? bar\.menu\.appCategoryChoices/.test(fileBarSource) && /activeTab: bar\.apps \? bar\.menu\.appCategory/.test(fileBarSource)
+         && /if \(bar\.apps\) bar\.menu\.setAppCategory\(id\)/.test(fileBarSource), "its chips are the groups, and a click picks one")
+  assert(/visible: !bar\.clipboard && !bar\.apps && bar\.files\.hasRoots/.test(fileBarSource)
+         && /visible: !bar\.clipboard && !bar\.apps\n/.test(fileBarSource), "without the Files scope or sort")
+  for (const f of ["AxisView.qml", "KonstruktView.qml"])
+    assert(/FileBar \{[\s\S]{0,40}visible: [^\n]*\.menu\.appCategoryBarShown\)/.test(fs.readFileSync(path.join(root, f), "utf8")),
+           f + " shows the category row")
+  // The card makes room for the row; Konstrukt's list starts under it.
+  assert(/\+ \(fileBar\.visible \? contentSpacing \+ fileBar\.height : 0\)/.test(menuSource), "the card's height counts the row")
+  assert(/height: visible \? chips\.implicitHeight/.test(fileBarSource), "the row is as tall as its chips, wrapped")
+  assert(/y: tabs\.y \+ tabs\.height \+ Style\.space\(16\) \+ \(fileBar\.visible \? fileBar\.height/
+         .test(fs.readFileSync(path.join(root, "KonstruktView.qml"), "utf8")), "Konstrukt's list starts under the row")
+
+  // The setting: off unless it is the boolean true.
+  eq(Settings.APP_CATEGORIES_DEFAULT, false, "the category filter is off by default")
+  eq(Settings.appCategories({}), false, "a missing appCategories is off")
+  eq(Settings.appCategories({ appCategories: true }), true, "true turns it on")
+  eq(Settings.appCategories({ appCategories: false }), false, "false keeps it off")
+  for (const bad of ["true", 1, null, [], {}])
+    eq(Settings.appCategories({ appCategories: bad }), false, "not a boolean is off: " + JSON.stringify(bad))
+  eq([Settings.appCategories(null), Settings.appCategories("x")], [false, false], "no state object is off")
+  // SettingsStore.applyState: read through Settings, a missing key filled in,
+  // a wrong-typed one replaced.
+  const storeSource = fs.readFileSync(path.join(root, "SettingsStore.qml"), "utf8")
+  const apply = state => {
+    const ops = []
+    const menu = { homeDir: "/home/u", searchRoots: [], opened: false, appCategories: false }
+    const c = { store: { menu, stateData: {}, stateWritable: false, stateError: "" }, Settings, Tabs, Roots, Pinned,
+                stateWriteProc: { save: o => ops.push.apply(ops, o) } }
+    vm.createContext(c)
+    vm.runInContext(storeSource.match(/^  function applyState\([^]*?^  }/m)[0], c)
+    c.applyState(JSON.stringify(state), 0, 0)
+    return { on: menu.appCategories, ops: ops.filter(o => o.path[0] === "appCategories") }
+  }
+  eq(apply({}), { on: false, ops: [{ path: ["appCategories"], value: false, missingOnly: true }] },
+     "a missing appCategories reads as off and is written in")
+  eq(apply({ appCategories: true }), { on: true, ops: [] }, "appCategories true is read and left alone")
+  eq(apply({ appCategories: "yes" }), { on: false, ops: [{ path: ["appCategories"], value: false }] },
+     "a wrong-typed appCategories reads as off and is rewritten")
+  // The bar popup: an on/off row in the Tabs group, read the same way.
+  const barSource = fs.readFileSync(path.join(root, "BarWidget.qml"), "utf8")
+  const tabsGroup = barSource.slice(barSource.indexOf('} else if (id === "tabs") {'), barSource.indexOf('} else if (id === "all") {'))
+  assert(/readonly property bool appCategories: Settings\.appCategories\(st\)/.test(barSource), "the popup reads it like the menu")
+  assert(/row\(\{ key: "appCategories", label: "App categories", value: onOff\(appCategories\), toggle: true/.test(tabsGroup),
+         "the popup's Tabs group switches it on or off")
+  assert(/key === "appCategories"\) setState\("appCategories", !appCategories\)/.test(barSource), "Enter or a click flips it")
 }
 
 // ------------------------------------------------------------ file search --
@@ -1687,7 +1849,7 @@ assert(KeySheet.CHEATSHEET.every(g => g.title && g.keys.length > 0 && g.keys.eve
   assert(KeySheet.CHEATSHEET.some(g => g.keys.some(k => k[0] === "^?")), "the sheet lists its own key")
   const fs = require("fs")
   for (const f of ["KeySheetPanel.qml", "AxisView.qml", "KonstruktView.qml"])
-    assert(/KeySheet\.(CHEATSHEET|sheetLines\(\))/.test(fs.readFileSync(path.join(root, f), "utf8")), f + " draws the sheet from KeySheet")
+    assert(/KeySheet\.(CHEATSHEET|sheetLines\(|sheetFor\()/.test(fs.readFileSync(path.join(root, f), "utf8")), f + " draws the sheet from KeySheet")
   const menu = fs.readFileSync(path.join(root, "Menu.qml"), "utf8")
   assert(!/overlayActive:[^\n]*\n[^\n]*cheatOpen/.test(menu), "the full-screen views stay up for the key sheet")
   assert(/active: root\.cheatOpen && !root\.overlayActive/.test(menu), "the card's sheet only where no view draws one")
@@ -1716,6 +1878,25 @@ assert(KeySheet.CHEATSHEET.every(g => g.title && g.keys.length > 0 && g.keys.eve
   const appsFull = KeySheet.footerText(keys({ tab: "apps", canReorder: true }), true, false)
   assert(appsFull.includes("del uninstall") && appsFull.includes("^shift ←→ move the pin"), "the views' apps footer has Del and the pin move")
   assert(!KeySheet.footerText(keys({ tab: "apps" }), true, false).includes("move the pin"), "no pin move off the pins")
+  // The Apps category filter's key, only while it is on (state.json "appCategories").
+  eq(caps({ tab: "apps", appCategories: true }), ["↵", "shift ↵", "^P", "^G", "^F", "^?"], "apps keycaps with the category filter")
+  assert(!keys({ tab: "apps" }).some(k => k[0] === "^F"), "no ^F on Apps while the category filter is off")
+  assert(KeySheet.footerText(keys({ tab: "apps", appCategories: true }), false, false).includes("^F category")
+         && KeySheet.footerText(keys({ tab: "apps", appCategories: true }), true, false).includes("^F category"),
+         "the short and the views' footers say ^F category")
+  eq(keys({ tab: "clipboard", appCategories: true }), keys({ tab: "clipboard" }), "only Apps gains the category key")
+  const appsGroup = sheet => sheet.find(g => g.title === "Apps and System")
+  assert(appsGroup(KeySheet.sheetFor({ appCategories: true })).keys.some(k => k[0] === "^F" && k[1] === "category"),
+         "the key sheet lists ^F category in the Apps group while the filter is on")
+  assert(!KeySheet.sheetFor({ appCategories: false }).some(g => g.keys.some(k => k[1] === "category"))
+         && !KeySheet.sheetFor().some(g => g.keys.some(k => k[1] === "category")), "and leaves it out while off")
+  eq(KeySheet.sheetFor({}).reduce((n, g) => n + g.keys.length, 0), KeySheet.CHEATSHEET.reduce((n, g) => n + g.keys.length, 0) - 1,
+     "nothing else is left out")
+  assert(/hasRoots: fileCtl\.hasRoots,\n\s*appCategories: root\.appCategories\n/.test(menu), "the footers follow the setting")
+  assert(/root\.appCategories \? " · Ctrl\+F category" : ""/.test(menu), "the long footer too")
+  for (const [f, who] of [["KeySheetPanel.qml", "sheet"], ["AxisView.qml", "axis"], ["KonstruktView.qml", "kon"]])
+    assert(new RegExp("KeySheet\\.sheetFor\\(\\{ appCategories: " + who + "\\.menu\\.appCategories \\}\\)")
+             .test(fs.readFileSync(path.join(root, f), "utf8")), f + " draws the key sheet for the setting")
   eq(caps({ tab: "files" }), ["↵", "^F", "^S", "^L", "^?"], "files keycaps without roots")
   eq(caps({ tab: "folders", hasRoots: true }), ["↵", "^F", "^R", "^S", "^L", "^?"], "^R only with search roots")
   const filesFull = KeySheet.footerText(keys({ tab: "files" }), true, false)

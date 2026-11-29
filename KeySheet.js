@@ -3,14 +3,27 @@
 // opens the row shown with that number. Pure data in, data out, so it runs
 // under node.
 
+// The Apps category filter's key: on the sheet only while the filter is on
+// (state.json "appCategories"; sheetFor leaves it out otherwise).
+var CATEGORY_KEY = ["^F", "category"]
+
 // Every key, for the "?" sheet: groups of [keys, what they do].
 var CHEATSHEET = [
   { title: "Anywhere", keys: [["↑ ↓", "move"], ["↵", "open"], ["alt 1…9", "open that row"], ["⇥ / shift ⇥", "next / previous tab"], ["^1…9", "tab by position (hold ^ to see)"], ["esc", "clear, then close"], ["ai …", "ask the AI"], ["/", "commands"], ["alt L / alt shift L", "next / previous look"], ["^?", "this sheet"]] },
   { title: "Where the card sits", keys: [["alt ← → ↑ ↓", "move it"], ["alt shift ← → ↑ ↓", "nudge it"], ["alt 0", "back to the default"]] },
   { title: "Files and folders", keys: [["alt ↵", "open the folder"], ["^C", "copy the path"], ["^T", "terminal there"], ["^F / ^S / ^L", "type / sort / limit"], ["^R", "where (search roots)"]] },
-  { title: "Apps and System", keys: [["shift ↵", "new window"], ["^P", "pin or unpin"], ["^shift ← →", "move a pin"], ["^G", "list or grid"], ["del", "uninstall"], ["→ / ←", "into / out of a menu"], ["^↑ ^↓", "next System match"]] },
+  { title: "Apps and System", keys: [["shift ↵", "new window"], ["^P", "pin or unpin"], ["^shift ← →", "move a pin"], ["^G", "list or grid"], CATEGORY_KEY, ["del", "uninstall"], ["→ / ←", "into / out of a menu"], ["^↑ ^↓", "next System match"]] },
   { title: "Clipboard", keys: [["↵ / ^C / ^O", "paste / copy / open"], ["^F", "type"]] }
 ]
+
+// The sheet for the current settings ({ appCategories }): without the
+// category key while the filter is off.
+function sheetFor(settings) {
+  if (settings && settings.appCategories === true) return CHEATSHEET
+  return CHEATSHEET.map(function(group) {
+    return { title: group.title, keys: group.keys.filter(function(k) { return k !== CATEGORY_KEY }) }
+  })
+}
 
 // The sheet as one list of lines, for a look that sets it as a single
 // column: { title } starts a group, { key, does } is one of its keys.
@@ -30,7 +43,7 @@ function sheetLines(sheet) {
 // views (more room) take them all. The keys are the ones Menu.qml's key
 // handler answers. s: { tab, cheatOpen, altHeld, twoPane, matches (System
 // search matches to step through), pinned, canReorder, appsView, allAppsView,
-// hasRoots }.
+// hasRoots, appCategories (the Apps category filter is on) }.
 function tabKeys(s) {
   if (s.cheatOpen) return [["any key", "close", true]]
   if (s.altHeld)
@@ -41,7 +54,8 @@ function tabKeys(s) {
   if (s.tab === "apps")
     return [["↵", "open", true], ["shift ↵", "new window", true], ["^P", s.pinned ? "unpin" : "pin", true],
             ["^G", s.appsView === "grid" ? "list" : "grid", true]]
-      .concat(s.canReorder ? [["^shift ←→", "move the pin", false]] : [], [["del", "uninstall", false], tab, all])
+      .concat(s.appCategories ? [["^F", "category", true]] : [],
+              s.canReorder ? [["^shift ←→", "move the pin", false]] : [], [["del", "uninstall", false], tab, all])
   if (s.tab === "clipboard")
     return [["↵", "paste", true], ["^C", "copy", true], ["^O", "open", true], ["^F", "type", true], tab, all]
   if (s.tab === "windows") return [["↵", "go to", true], ["⇥", "next tab", true], all]
@@ -109,6 +123,7 @@ function closesSheet(key) {
 if (typeof module !== "undefined") {
   module.exports = {
     CHEATSHEET: CHEATSHEET,
+    sheetFor: sheetFor,
     rowForNumber: rowForNumber,
     closesSheet: closesSheet,
     sheetLines: sheetLines,

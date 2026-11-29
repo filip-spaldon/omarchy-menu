@@ -85,6 +85,7 @@ Panel {
   readonly property var disabledTabs: Tabs.normalizeDisabled(st.disabledTabs)
   readonly property var sectionsOff: Tabs.normalizeSectionsOff(st.allSectionsOff)
   readonly property string openTab: Settings.OPEN_TABS.indexOf(st.openTab) >= 0 ? st.openTab : "first"
+  readonly property bool appCategories: Settings.appCategories(st)
   readonly property string cursorStyle: Settings.CURSOR_STYLES.indexOf(st.cursorStyle) >= 0 ? st.cursorStyle : "block"
   readonly property bool cursorBlink: typeof st.cursorBlink === "boolean" ? st.cursorBlink : true
   readonly property bool cursorWhenEmpty: typeof st.cursorWhenEmpty === "boolean" ? st.cursorWhenEmpty : true
@@ -191,6 +192,8 @@ Panel {
       // SUPER + SPACE's tab; ← → cycles it.
       var openOn = tabs.filter(function(t) { return t.id === openTab })[0]
       row({ key: "openTab", label: "Open on", value: openOn ? openOn.label : "First tab", adjust: true, enabled: stateValid })
+      // The Apps tab's category filter (Ctrl+F there).
+      row({ key: "appCategories", label: "App categories", value: onOff(appCategories), toggle: true, enabled: stateValid })
       note("Enter switches on or off, ← → moves")
       for (var t = 0; t < tabs.length; t++)
         row({ key: "tab:" + tabs[t].id, label: tabs[t].label, icon: tabs[t].icon,
@@ -360,6 +363,7 @@ Panel {
     } else if (key === "cursorBlink") setState("cursorBlink", !cursorBlink)
     else if (key === "cursorWhenEmpty") setState("cursorWhenEmpty", !cursorWhenEmpty)
     else if (key === "commandsWithoutSlash") setState("commandsWithoutSlash", !commandsWithoutSlash)
+    else if (key === "appCategories") setState("appCategories", !appCategories)
     else if (key === "style:fixedHeight") setStyle("fixedHeight", !fixedHeight)
     else if (key === "style:tabSlide") setStyle("tabSlide", !tabSlideOn)
     else if (key === "zoxide:add") setState("zoxideAdd", !zoxideAdd)
