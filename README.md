@@ -92,6 +92,12 @@ domain, shown with its host), or Colors (a whole hex, `rgb()` or `hsl()`
 value, shown with a swatch); Text is whatever is none of the others. The
 filter starts at All Types on every open. Images show inline thumbnails; missing,
 unsafe or larger-than-16-MiB files stay listed with an icon and no actions.
+Omni never draws, opens, copies or pastes an image by the path in the
+history: each read checks the image files and keeps a private hard link to
+each one that passes in `~/.local/state/omarchy-menu-omni/clipboard-images/`
+(a copy when that folder is on another file system, at most 256 MiB per
+read), and uses only that. Links to images that have left the history are
+removed the next time the tab reads it.
 Enter pastes the selected item into the window that had focus, with
 Ctrl+Shift+V in a terminal (a window Hyprland tags `terminal`, or a known
 terminal class such as kitty, Alacritty, foot or Ghostty) and Shift+Insert
@@ -520,9 +526,9 @@ There is no custom installer, remote build or additional service. The plugin
 runs inside the existing shell with your user permissions. It reads menu
 configuration, installed applications, file names beneath your home directory
 and the search roots you added, and Omarchy's clipboard history while the
-Clipboard tab is shown; preferences, cached exchange rates and root
-indexes are written to the paths documented above. It never mounts or logs in
-to anything.
+Clipboard tab is shown; preferences, cached exchange rates, root indexes and
+the Clipboard tab's image links are written to the paths documented above.
+It never mounts or logs in to anything.
 Currency queries access the rate service, AI submission starts the chosen agent,
 and opening a URL or web search launches your browser. System actions retain the
 usual Omarchy behavior, including permission prompts where required.

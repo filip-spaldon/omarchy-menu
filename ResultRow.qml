@@ -161,7 +161,9 @@ BorderSurface {
     y: contentColumn.y + labelLine.y + labelText.y + (labelText.height - height) / 2
   }
 
-  // The picture in place of the icon, decoded small and off the UI thread.
+  // The picture in place of the icon, decoded small and off the UI thread,
+  // from imagePath: Omni's private reference to a checked file
+  // (Clipboard.imageFiles), never a path from the history.
   // Until it is ready, or if it cannot be read, the image glyph stands in.
   Item {
     id: thumbBox

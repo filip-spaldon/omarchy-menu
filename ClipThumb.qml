@@ -4,6 +4,8 @@ import "Clipboard.js" as Clipboard
 
 // A copied image's thumbnail, for the looks that draw their own rows (Mala,
 // Wayfinder; the card's rows draw theirs in ResultRow.qml the same way).
+// `path` is the row's imagePath: Omni's private reference to a checked file
+// (Clipboard.imageFiles), never a path from the history.
 // Decoded no larger than 256 px. Until it is ready, or if it cannot be
 // read, the row's image glyph stands in.
 Item {
