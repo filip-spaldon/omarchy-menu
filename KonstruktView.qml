@@ -313,10 +313,11 @@ Item {
     onTabClicked: function(id) { kon.menu.setTab(id) }
   }
 
-  // Files and Folders: the type, where to look and the sort, under the tabs.
+  // Files and Folders: the type, where to look and the sort, under the tabs
+  // (the Clipboard and Apps filters alone on theirs).
   FileBar {
     id: fileBar
-    visible: !kon.sheet && (kon.menu.fileBarShown || kon.menu.clipboardBarShown)
+    visible: !kon.sheet && (kon.menu.fileBarShown || kon.menu.clipboardBarShown || kon.menu.appCategoryBarShown)
     menu: kon.menu
     x: kon.listX
     width: kon.listW
@@ -727,7 +728,7 @@ Item {
       clip: true
 
       Repeater {
-        model: KeySheet.CHEATSHEET
+        model: KeySheet.sheetFor({ appCategories: kon.menu.appCategories })
         Column {
           id: group
           required property var modelData
