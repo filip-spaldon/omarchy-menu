@@ -1527,8 +1527,20 @@ eq(Windows.focusCommand(""), null, "an empty address is refused")
   eq(Clipboard.ageText(1700000000 - 7200, now), "2 h ago", "hours ago")
   eq(Clipboard.ageText(1700000000 - 3 * 86400, now), "3 d ago", "days ago")
   assert(/^\d{1,2} [A-Z][a-z]{2} \d{4} \d\d:\d\d$/.test(Clipboard.ageText(1700000000 - 30 * 86400, now)), "older: date and time")
-  assert(/Image · image\/png · 2 h ago/.test(Clipboard.clipboardRows(entries, "png", verified, "all", { [png]: Math.floor(Date.now() / 1000) - 7200 })[0].detail),
-         "an image row says when it was copied")
+  const copiedAt = Math.floor(Date.now() / 1000) - 7200
+  const hhmm = s => { const d = new Date(s * 1000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") }
+  const capturedAs = at => entries.map(e => e.path === png ? Object.assign({}, e, { capturedAt: at }) : e)
+  const detailFor = at => Clipboard.clipboardRows(capturedAs(at), "png", verified, "all", { [png]: copiedAt })[0].detail
+  eq(detailFor("Monday " + hhmm(copiedAt)), "Image · image/png · 2 h ago", "an image row says when it was copied")
+  eq(detailFor("pondelok " + hhmm(copiedAt + 60)), "Image · image/png · 2 h ago", "a capture a minute after the write still agrees")
+  eq(detailFor(undefined), "Image · image/png · 2 h ago", "no capturedAt, the mtime is the copy time")
+  eq(detailFor("Monday " + hhmm(copiedAt + 3 * 3600)), "Image · image/png",
+     "a re-copied image (capturedAt after the file's mtime) shows no age")
+  const lateNight = new Date(2026, 10, 29, 23, 59, 30).getTime() / 1000
+  assert(Clipboard.mtimeIsCaptureTime("Monday 00:00", lateNight), "the minute either way wraps at midnight")
+  assert(!Clipboard.mtimeIsCaptureTime("Monday 00:02", lateNight), "two minutes apart disagree")
+  assert(Clipboard.mtimeIsCaptureTime("now", lateNight) && Clipboard.mtimeIsCaptureTime(5, lateNight),
+         "a capturedAt without a time cannot disagree")
   eq(Clipboard.imageSource("/a b/x#1?.png"), "file:///a%20b/x%231%3F.png", "an image URL encodes every segment")
   eq(Clipboard.imageSource("relative.png"), "", "a relative path has no URL")
 

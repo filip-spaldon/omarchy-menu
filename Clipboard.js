@@ -418,9 +418,25 @@ function ageText(seconds, nowMs, strings) {
   return d.getDate() + " " + month + " " + d.getFullYear() + " " + pad(d.getHours()) + ":" + pad(d.getMinutes())
 }
 
+// Omarchy keeps one file per image content: copying the same image again
+// gives its entry a new capturedAt ("%A %H:%M") but leaves the file's mtime
+// at the first copy. The mtime is the copy time only while the two agree to
+// the minute (one minute either way, for the time the capture took); a
+// capturedAt without a time cannot disagree.
+function mtimeIsCaptureTime(capturedAt, seconds) {
+  const m = /(\d{1,2}):(\d{2})\s*$/.exec(String(capturedAt || ""))
+  if (!m || typeof seconds !== "number" || !isFinite(seconds)) return true
+  const d = new Date(seconds * 1000)
+  const diff = Math.abs(Number(m[1]) * 60 + Number(m[2]) - (d.getHours() * 60 + d.getMinutes()))
+  return Math.min(diff, 1440 - diff) <= 1
+}
+
+// A re-copied image gets no age: its title already says when it was copied.
 function imageDetail(entry, times, nowMs, strings) {
   const parts = [textFor(strings).t("clipboard.image", "Image"), entry.mime]
-  const when = times ? ageText(times[entry.path], nowMs, strings) : ""
+  const seconds = times ? times[entry.path] : undefined
+  if (!mtimeIsCaptureTime(entry.capturedAt, seconds)) return parts.join(" · ")
+  const when = times ? ageText(seconds, nowMs, strings) : ""
   if (when) parts.push(when)
   else if (entry.capturedAt) parts.push(entry.capturedAt)
   return parts.join(" · ")
@@ -852,6 +868,7 @@ if (typeof module !== "undefined") {
     imageFiles,
     imageTimes,
     ageText,
+    mtimeIsCaptureTime,
     imageSource,
     actionFor,
     TERMINAL_CLASSES,
