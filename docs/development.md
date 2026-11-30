@@ -91,10 +91,19 @@ this list, in review and before a release:
   `Settings.readFileCommand`, read-only), never the clipboard itself, and acts
   on the selected snapshot entry, not a fresh history index lookup. Text
   reaches copy/paste or a private temporary editor file through stdin; only
-  HTTP(S) links go to the browser. Image actions and thumbnails use paths
-  from Omarchy's image folder after one bounded stat finds a regular file
-  (no symlink) of at most 16 MiB. Thumbnails decode asynchronously, uncached,
-  at most 256 px. The paste key depends on the window under the launcher,
+  HTTP(S) links go to the browser. An image is listed only as one file name
+  directly in Omarchy's image folder, and never used by that path: one
+  bounded helper per read (`Clipboard.IMAGE_LINK_PROGRAM`, argv only) opens
+  the folders and each file without following a symlink (`O_NOFOLLOW`, files
+  also `O_NONBLOCK`), keeps a regular file the user owns, not group or other
+  writable, of 1 byte to 16 MiB, and hard-links that very inode (device and
+  inode compared with the open handle) into Omni's 0700 `clipboard-images`
+  state folder, or copies its bytes from the checked handle when that folder
+  is on another file system (at most 256 MiB per read). Thumbnails, Open and
+  Copy/Paste use only that private file; Copy/Paste open it with
+  `O_NOFOLLOW`, check the handle again and give that handle to `wl-copy` as
+  stdin (`Clipboard.IMAGE_COPY_PROGRAM`). Thumbnails decode asynchronously,
+  uncached, at most 256 px. The paste key depends on the window under the launcher,
   read with a bounded `hyprctl -j activewindow`; its class and tags are only
   compared with a fixed list, and only the token `terminal` or `app` reaches
   the paste script as an argument. Colour swatches are `#AARRGGBB` strings

@@ -173,9 +173,10 @@ Item {
     onTabClicked: function(id) { axis.menu.setTab(id) }
   }
 
-  // Files and Folders: the type, where to look and the sort, in the tabs' type.
+  // Files and Folders: the type, where to look and the sort, in the tabs' type
+  // (the Clipboard and Apps filters alone on theirs).
   FileBar {
-    visible: !axis.sheet && (axis.menu.fileBarShown || axis.menu.clipboardBarShown)
+    visible: !axis.sheet && (axis.menu.fileBarShown || axis.menu.clipboardBarShown || axis.menu.appCategoryBarShown)
     menu: axis.menu
     x: queryText.x
     width: queryText.width
@@ -493,7 +494,7 @@ Item {
     width: Math.max(0, axis.width - x - Style.space(48))
     sourceComponent: Item {
       id: keys
-      readonly property var lines: KeySheet.sheetLines(KeySheet.cheatsheet(axis.menu.strings))
+      readonly property var lines: KeySheet.sheetLines(KeySheet.sheetFor({ appCategories: axis.menu.appCategories }, axis.menu.strings))
       readonly property int lineH: Math.max(Style.space(14), Math.min(Math.round(axis.menu.scaledFont(Style.font.body) * 1.75),
                                                                     Math.floor(axis.height * 0.86 / Math.max(1, keys.lines.length))))
       readonly property int keyW: Style.space(190)

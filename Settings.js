@@ -85,6 +85,14 @@ var CURSOR_STYLES = ["block", "beam", "underline", "outline", "none"]
 var OPEN_TABS = ["first", "all", "apps", "windows", "clipboard", "system", "files", "folders"]
 // state.json "zoxide": how zoxide's folder scores enter the file search.
 var ZOXIDE_MODES = ["off", "rank", "results"]
+// state.json "appCategories": the category filter on the Apps tab (Ctrl+F,
+// AppCategories.js). Off unless switched on; a value that is not a boolean
+// is the default.
+var APP_CATEGORIES_DEFAULT = false
+function appCategories(state) {
+  var value = state && typeof state === "object" ? state.appCategories : undefined
+  return typeof value === "boolean" ? value : APP_CATEGORIES_DEFAULT
+}
 // state.json's read ceiling: the search roots make it more than a few keys.
 var STATE_MAX_BYTES = 65536
 
@@ -498,6 +506,8 @@ if (typeof module !== "undefined") {
     CURSOR_STYLES: CURSOR_STYLES,
     OPEN_TABS: OPEN_TABS,
     ZOXIDE_MODES: ZOXIDE_MODES,
+    APP_CATEGORIES_DEFAULT: APP_CATEGORIES_DEFAULT,
+    appCategories: appCategories,
     STATE_MAX_BYTES: STATE_MAX_BYTES,
     AGENT_EFFORTS: AGENT_EFFORTS,
     MODEL_PATTERN: MODEL_PATTERN,

@@ -35,6 +35,10 @@ const LINK_ICON = "󰌹"
 const COLOR_ICON = "󰏘"
 
 const MIME_PATTERN = /^image\/[a-z0-9.+-]+$/
+// A copied image's file name: Omarchy's capture script writes
+// <sha256>.<mime subtype> ("jpeg" as "jpg"). One path segment that starts
+// with a letter or digit, so never ".", "..", hidden or option-like.
+const IMAGE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,254}$/
 const INDEX_PATTERN = /^[0-9]+$/
 const MAX_SAFE_INDEX = 9007199254740991
 
@@ -51,16 +55,14 @@ function isImageMime(mime) {
   return typeof mime === "string" && mime.length <= 128 && MIME_PATTERN.test(mime)
 }
 
-// An image is shown only from Omarchy's own image folder: an absolute path
-// directly or deeper inside `imageDir` (which ends in "/"), with no "." or
-// ".." segment and nothing that could pass as an option.
+// An image is listed only from Omarchy's own image folder: `imageDir` (an
+// absolute path ending in "/") and one file name, no subfolder -- the folder
+// is where the capture script writes them, and nothing deeper is looked at.
 function isSafeImagePath(path, imageDir) {
   const dir = String(imageDir || "")
   if (typeof path !== "string" || !dir || dir.charAt(0) !== "/" || dir.slice(-1) !== "/") return false
   if (path.length > MAX_PATH_LENGTH || path.indexOf("\u0000") >= 0) return false
-  if (path.indexOf(dir) !== 0 || path.length === dir.length) return false
-  const segments = path.slice(dir.length).split("/")
-  return segments.every(segment => segment !== "" && segment !== "." && segment !== "..")
+  return path.indexOf(dir) === 0 && IMAGE_NAME_PATTERN.test(path.slice(dir.length))
 }
 
 // Counted and classified once here rather than on every keystroke's rebuild.
@@ -425,68 +427,208 @@ function imageDetail(entry, times, nowMs, strings) {
 }
 
 // ------------------------------------------------------------ previews ----
+// A copied image is never drawn, opened or copied from the path in the
+// history. Once per read, IMAGE_LINK_PROGRAM checks each image file and
+// gives Omni a private reference to the very file it checked; thumbnails,
+// Open, Copy and Paste use only that reference (imageFiles).
 
-// One bounded stat of every image entry's file, after the history is read:
-// file type (raw mode, which no locale translates), size and path, each
-// record NUL-terminated. No -L: a symlink is reported as one and refused,
-// never followed. null when there is no image to look at.
-function imageStatCommand(entries) {
-  const paths = []
+// Omarchy's image folder, and Omni's private folder of references to the
+// files that passed, for a state home ($XDG_STATE_HOME or ~/.local/state).
+function imageDirFor(stateHome) {
+  return stateHome + "/omarchy/clipboard-images/"
+}
+
+function linkDirFor(stateHome) {
+  return stateHome + "/omarchy-menu-omni/clipboard-images/"
+}
+
+// The check copies at most this much in one read, when the private folder
+// is on another file system than Omarchy's (no hard link possible there).
+const MAX_COPY_BYTES = 268435456  // 256 MiB
+const LINK_DEADLINE = 10
+
+// perl -e IMAGE_LINK_PROGRAM -- STATE MAX_BYTES COPY_BUDGET NAME...
+// - $STATE/omarchy and its clipboard-images are opened without following a
+//   symlink, and each handle must be a directory the user owns. Every later
+//   path goes through a checked handle (/proc/self/fd/N/...), so no folder
+//   can be swapped between its check and its use.
+// - Omni's private folder, $STATE/omarchy-menu-omni/clipboard-images, is
+//   made 0700 when there is something to put in it. It must be a real
+//   directory the user owns with no group or other bits, inside Omni's state
+//   folder (the user's, not group or other writable; it may be a symlink,
+//   as for the settings).
+// - Each name is opened with O_NOFOLLOW | O_NONBLOCK (a symlink is refused,
+//   a FIFO cannot stall it) and the handle must be a regular file the user
+//   owns and no one else may write to (a link shares it), 1 byte to
+//   MAX_BYTES.
+// - That file is hard-linked to a temporary name, kept only if the link is
+//   the inode of the open handle, and renamed into place. Where no link can
+//   be made (another file system), the bytes are copied from the checked
+//   handle into a 0600 file with the source's mtime, at most COPY_BUDGET
+//   bytes per run. An entry that still matches (the same inode, or a copy
+//   of the same size and mtime) is kept as it is.
+// - Every other entry named like an image is removed (a temporary file once
+//   it is a minute old), so the folder holds only what this run verified,
+//   and "name\tsize\tmtime\0" is printed for each of those files, nothing
+//   else.
+// A refused folder prints nothing and exits 1.
+const IMAGE_LINK_PROGRAM = [
+  "use strict; use warnings; use Fcntl qw(:DEFAULT :mode);",
+  "my ($state, $max, $budget, @names) = @ARGV;",
+  "exit 1 unless defined $budget && $state =~ m{\\A/} && $max =~ /\\A[0-9]{1,10}\\z/ && $budget =~ /\\A[0-9]{1,12}\\z/;",
+  "splice(@names, " + MAX_ENTRIES + ") if @names > " + MAX_ENTRIES + ";",
+  "my $NAME = qr/\\A[A-Za-z0-9][A-Za-z0-9._+-]{0,254}\\z/;",
+  "umask 0077;",
+  "my @held;",
+  "sub dir_fd {",
+  "  my ($path, $flags, $deny) = @_;",
+  "  sysopen(my $dh, $path, O_RDONLY | O_DIRECTORY | $flags) or return '';",
+  "  my @st = stat($dh);",
+  "  return '' unless @st && S_ISDIR($st[2]) && $st[4] == $< && !($st[2] & $deny);",
+  "  push @held, $dh;",
+  "  return '/proc/self/fd/' . fileno($dh);",
+  "}",
+  "sub copy_bytes {",
+  "  my ($in, $out, $left) = @_;",
+  "  while ($left > 0) {",
+  "    my $got = sysread($in, my $buf, $left > 65536 ? 65536 : $left);",
+  "    return 0 unless $got;",
+  "    for (my $at = 0; $at < $got;) {",
+  "      my $put = syswrite($out, $buf, $got - $at, $at);",
+  "      return 0 unless $put;",
+  "      $at += $put;",
+  "    }",
+  "    $left -= $got;",
+  "  }",
+  "  return 1;",
+  "}",
+  "my $src = dir_fd(\"$state/omarchy\", O_NOFOLLOW, 0);",
+  "$src &&= dir_fd(\"$src/clipboard-images\", O_NOFOLLOW, 0);",
+  "@names = () unless $src;",
+  "mkdir(\"$state/omarchy-menu-omni\", 0700) if @names;",
+  "my $omni = dir_fd(\"$state/omarchy-menu-omni\", 0, 0022) or exit 1;",
+  "mkdir(\"$omni/clipboard-images\", 0700) if @names;",
+  "my $dst = dir_fd(\"$omni/clipboard-images\", O_NOFOLLOW, 0077) or exit 1;",
+  "my ($out, $n, %seen, %done) = ('', 0);",
+  "for my $name (@names) {",
+  "  next if $seen{$name}++ || $name !~ $NAME;",
+  "  sysopen(my $fh, \"$src/$name\", O_RDONLY | O_NOFOLLOW | O_NONBLOCK) or next;",
+  "  my @st = stat($fh);",
+  "  next unless @st && S_ISREG($st[2]) && $st[4] == $< && !($st[2] & 0022) && $st[7] > 0 && $st[7] <= $max;",
+  "  my @old = lstat(\"$dst/$name\");",
+  "  my $ok = @old && S_ISREG($old[2]) && $old[4] == $<",
+  "    && (($old[0] == $st[0] && $old[1] == $st[1]) || ($old[3] == 1 && $old[7] == $st[7] && $old[9] == $st[9]));",
+  "  if (!$ok) {",
+  "    my $tmp = \"$dst/.new.\" . $$ . '.' . ++$n;",
+  "    if (link(\"$src/$name\", $tmp)) {",
+  "      my @new = lstat($tmp);",
+  "      $ok = @new && $new[0] == $st[0] && $new[1] == $st[1];",
+  "    } elsif ($budget >= $st[7] && sysopen(my $copy, $tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600)) {",
+  "      $budget -= $st[7];",
+  "      $ok = copy_bytes($fh, $copy, $st[7]) && utime($st[8], $st[9], $copy);",
+  "      $ok = close($copy) && $ok;",
+  "    }",
+  "    $ok = $ok && rename($tmp, \"$dst/$name\");",
+  "    unlink($tmp) unless $ok;",
+  "  }",
+  "  next unless $ok;",
+  "  $done{$name} = 1;",
+  "  $out .= \"$name\\t$st[7]\\t$st[9]\\0\";",
+  "}",
+  "opendir(my $dh, $dst) or exit 1;",
+  "for my $entry (readdir $dh) {",
+  "  next if $done{$entry};",
+  "  my @es = lstat(\"$dst/$entry\") or next;",
+  "  next if S_ISDIR($es[2]);",
+  "  unlink(\"$dst/$entry\") if $entry =~ $NAME || ($entry =~ /\\A\\.new\\.[0-9]+\\.[0-9]+\\z/ && time - $es[10] > 60);",
+  "}",
+  "closedir($dh);",
+  "print $out;",
+  "exit($src ? 0 : 1);"
+].join("\n")
+
+function isStateHome(stateHome) {
+  return typeof stateHome === "string" && stateHome.charAt(0) === "/" && stateHome.length <= 1024
+    && stateHome.indexOf("\u0000") < 0
+}
+
+// The check for one read, bounded in time, with the image entries' file
+// names (each once) as arguments; its output is bounded by their number. It
+// runs even with no image, so references to images that left the history
+// are removed. null without a usable state home.
+function imageLinkCommand(stateHome, entries) {
+  if (!isStateHome(stateHome)) return null
+  const dir = imageDirFor(stateHome)
+  const names = []
   for (const entry of entries || []) {
-    if (entry.type === "image" && typeof entry.path === "string" && entry.path.charAt(0) === "/"
-        && paths.indexOf(entry.path) < 0) paths.push(entry.path)
+    if (entry.type !== "image" || !isSafeImagePath(entry.path, dir)) continue
+    const name = entry.path.slice(dir.length)
+    if (names.length < MAX_ENTRIES && names.indexOf(name) < 0) names.push(name)
   }
-  if (paths.length === 0) return null
-  return ["timeout", "-k", "1", "3", "stat", "--printf", "%f\t%s\t%Y\t%n\\0", "--"].concat(paths)
+  return ["timeout", "-k", "1", String(LINK_DEADLINE), "perl", "-e", IMAGE_LINK_PROGRAM, "--",
+          stateHome, String(MAX_IMAGE_BYTES), String(MAX_COPY_BYTES)].concat(names)
 }
 
-const S_IFMT = 0xF000
-const S_IFREG = 0x8000
-const SIZE_PATTERN = /^[0-9]+$/
-const MODE_PATTERN = /^[0-9a-f]{1,8}$/
+const DIGITS_PATTERN = /^[0-9]{1,15}$/
 
-// One stat record: mode, size, mtime (seconds), path; null if malformed.
-// The path is everything after the third tab.
-function statRecord(record) {
-  const a = record.indexOf("\t")
-  const b = a < 0 ? -1 : record.indexOf("\t", a + 1)
-  const c = b < 0 ? -1 : record.indexOf("\t", b + 1)
-  if (c < 0) return null
-  const mode = record.slice(0, a), size = record.slice(a + 1, b), mtime = record.slice(b + 1, c)
-  if (!MODE_PATTERN.test(mode) || !SIZE_PATTERN.test(size) || !SIZE_PATTERN.test(mtime)) return null
-  return { mode: parseInt(mode, 16), bytes: Number(size), mtime: Number(mtime), path: record.slice(c + 1) }
+// One helper record, "name\tsize\tmtime"; null if malformed.
+function linkRecord(record) {
+  const fields = record.split("\t")
+  if (fields.length !== 3 || !IMAGE_NAME_PATTERN.test(fields[0])
+      || !DIGITS_PATTERN.test(fields[1]) || !DIGITS_PATTERN.test(fields[2])) return null
+  return { name: fields[0], bytes: Number(fields[1]), mtime: Number(fields[2]) }
 }
 
-function statRecords(statText) {
-  // The piece after the last NUL is an unfinished record (a stat cut off by
-  // its deadline), never a whole one.
-  return String(statText || "").split("\u0000").slice(0, -1).map(statRecord).filter(r => r !== null)
+function linkRecords(text) {
+  // The piece after the last NUL is an unfinished record (a helper cut off
+  // by its deadline), never a whole one.
+  return String(text || "").split("\u0000").slice(0, -1).map(linkRecord).filter(r => r !== null)
 }
 
-// imageStatCommand's output to { path: mtime } for the asked-about images:
-// when each was copied, for the row's detail.
-function imageTimes(statText, entries) {
-  const asked = {}
-  for (const entry of entries || []) if (entry.type === "image" && typeof entry.path === "string") asked[entry.path] = true
+// { name: path } for the image entries; a name read back is looked up with
+// a type check, so a record named like an Object property finds nothing.
+function imageNames(entries) {
+  const names = {}
+  for (const entry of entries || []) {
+    if (entry.type === "image" && typeof entry.path === "string")
+      names[entry.path.slice(entry.path.lastIndexOf("/") + 1)] = entry.path
+  }
+  return names
+}
+
+// The helper's output to { path: private file } for the images that passed:
+// what a thumbnail is drawn from and what Open, Copy and Paste use. Only
+// files of an image entry, not empty and at most `maxBytes`, count -- a
+// record for anything else is ignored.
+function imageFiles(text, entries, linkDir, maxBytes) {
+  const limit = typeof maxBytes === "number" ? maxBytes : MAX_IMAGE_BYTES
+  const files = {}
+  if (typeof linkDir !== "string" || linkDir.charAt(0) !== "/" || linkDir.slice(-1) !== "/") return files
+  const names = imageNames(entries)
+  for (const r of linkRecords(text)) {
+    const path = names[r.name]
+    if (typeof path === "string" && r.bytes > 0 && r.bytes <= limit) files[path] = linkDir + r.name
+  }
+  return files
+}
+
+// The helper's output to { path: mtime } for the images that passed: when
+// each was copied, for the row's detail.
+function imageTimes(text, entries) {
+  const names = imageNames(entries)
   const times = {}
-  for (const r of statRecords(statText)) if (asked[r.path] === true && r.mtime > 0) times[r.path] = r.mtime
+  for (const r of linkRecords(text)) {
+    const path = names[r.name]
+    if (typeof path === "string" && r.mtime > 0) times[path] = r.mtime
+  }
   return times
 }
 
-// imageStatCommand's output to { path: true } for the files a thumbnail may
-// be drawn from: regular files (not a symlink, FIFO or device, which could
-// stall a decoder), not empty, at most `maxBytes`, and only paths that were
-// asked about -- a record for anything else is ignored.
-function previewablePaths(statText, entries, maxBytes) {
-  const limit = typeof maxBytes === "number" ? maxBytes : MAX_IMAGE_BYTES
-  const asked = {}
-  for (const entry of entries || []) if (entry.type === "image" && typeof entry.path === "string") asked[entry.path] = true
-  const previewable = {}
-  for (const r of statRecords(statText)) {
-    if (asked[r.path] !== true) continue
-    if ((r.mode & S_IFMT) === S_IFREG && r.bytes > 0 && r.bytes <= limit) previewable[r.path] = true
-  }
-  return previewable
+// A private file from imageFiles for `path`: absolute, and the same file name.
+function isImageFile(file, path) {
+  return typeof file === "string" && file.charAt(0) === "/" && file.length <= MAX_PATH_LENGTH
+    && file.indexOf("\u0000") < 0 && typeof path === "string"
+    && file.slice(file.lastIndexOf("/")) === path.slice(path.lastIndexOf("/"))
 }
 
 // A file URL for an image path, every segment percent-encoded so a "#" or
@@ -499,11 +641,12 @@ function imageSource(path) {
 // The menu's row shape (queryRow in Menu.qml), every field on every row; see
 // Windows.toWindowRow. Only the history index travels in the row: the
 // controller looks the entry up again when it is acted on.
-// `previewable` (previewablePaths) decides which images get a thumbnail:
-// `imagePath` is their file, "" on every other row.
-function toClipboardRow(entry, previewable, times, nowMs, strings) {
+// `files` (imageFiles) decides which images get a thumbnail: `imagePath` is
+// Omni's private reference to the checked file, "" on every other row.
+function toClipboardRow(entry, files, times, nowMs, strings) {
   const isImage = entry.type === "image"
-  const imageReady = isImage && previewable && previewable[entry.path] === true
+  const file = isImage && files ? files[entry.path] : undefined
+  const imageReady = isImage && isImageFile(file, entry.path)
   return {
     itemId: "clipboard:" + entry.index,
     disabled: isImage && !imageReady,
@@ -517,7 +660,7 @@ function toClipboardRow(entry, previewable, times, nowMs, strings) {
     target: String(entry.index),
     detail: isImage ? imageDetail(entry, times, nowMs, strings) : textDetail(entry, strings),
     path: "",
-    imagePath: imageReady ? entry.path : "",
+    imagePath: imageReady ? file : "",
     // A colour entry's swatch, Qt "#AARRGGBB" from colorSwatch; "" otherwise.
     swatch: !isImage && isSwatch(entry.swatch) ? entry.swatch : "",
     childCount: 0,
@@ -530,10 +673,10 @@ function toClipboardRow(entry, previewable, times, nowMs, strings) {
 }
 
 // `filterId` is a FILTERS id; anything else (or none) shows every type.
-function clipboardRows(entries, query, previewable, filterId, times, strings) {
+function clipboardRows(entries, query, files, filterId, times, strings) {
   const nowMs = Date.now()
   return (entries || []).filter(entry => matchesFilter(entry, filterId) && matches(entry, query))
-    .map(entry => toClipboardRow(entry, previewable, times, nowMs, strings))
+    .map(entry => toClipboardRow(entry, files, times, nowMs, strings))
 }
 
 function entryAt(entries, index) {
@@ -607,33 +750,55 @@ function pasteMode(mode) {
   return mode === "terminal" ? "terminal" : "app"
 }
 
+// perl -e IMAGE_COPY_PROGRAM -- MIME FILE: opens Omni's private reference
+// without following a symlink, checks the handle (a regular file the user
+// owns that no one else may write to, 1 byte to MAX_IMAGE_BYTES) and makes
+// that very handle wl-copy's stdin, so the file checked is the file copied;
+// nothing reopens the path.
+const IMAGE_COPY_PROGRAM = [
+  "use strict; use warnings; use Fcntl qw(:DEFAULT :mode); use POSIX ();",
+  "my ($mime, $path) = @ARGV;",
+  "exit 1 unless defined $path && $mime =~ m{\\Aimage/[a-z0-9.+-]{1,122}\\z};",
+  "sysopen(my $fh, $path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) or exit 1;",
+  "my @st = stat($fh);",
+  "exit 1 unless @st && S_ISREG($st[2]) && $st[4] == $< && !($st[2] & 0022) && $st[7] > 0",
+  "  && $st[7] <= " + MAX_IMAGE_BYTES + ";",
+  "my $flags = fcntl($fh, F_GETFL, 0) or exit 1;",
+  "fcntl($fh, F_SETFL, $flags & ~O_NONBLOCK) or exit 1;",
+  "defined(POSIX::dup2(fileno($fh), 0)) or exit 1;",
+  "exec('wl-copy', '--type', $mime) or exit 1;"
+].join("\n")
+
 // Fixed scripts; clipboard text is private and can exceed the argument
-// size limit, so send it verbatim on stdin. An image goes to wl-copy from its
-// verified file with its validated mime type, as omarchy-clipboard-paste-file
-// does -- that helper always sends Shift+Insert, so pasting does not use it.
+// size limit, so send it verbatim on stdin. An image goes to wl-copy through
+// IMAGE_COPY_PROGRAM with its validated mime type ($2), from its private
+// file ($3); the program is $4. omarchy-clipboard-paste-file is not used: it
+// reopens the path it is given, and always sends Shift+Insert.
 // $1 is the paste mode token. Delay the paste as Omarchy does, and never send
 // a paste key if the copy failed.
 const PASTE_KEYS = 'sleep 0.15 && if [ "$1" = terminal ]; then wtype -M ctrl -M shift -k v -m shift -m ctrl;'
   + " else wtype -M shift -k Insert -m shift; fi"
 const PASTE_SCRIPT = "wl-copy && " + PASTE_KEYS
-const IMAGE_PASTE_SCRIPT = 'wl-copy --type "$2" <"$3" && ' + PASTE_KEYS
+const IMAGE_PASTE_SCRIPT = 'perl -e "$4" -- "$2" "$3" && ' + PASTE_KEYS
 const OPEN_TEXT_SCRIPT = [
   "file=$(mktemp -t omni-clipboard.XXXXXXXXXX.txt) || exit 1",
   'if cat >"$file"; then printf "%s" "$file"; else rm -f -- "$file"; exit 1; fi'
 ].join("\n")
 
 // `mode` is the paste target ("terminal" or "app", see pasteModeFor); only
-// pasting uses it.
-function actionFor(entry, binDir, operation, verifiedImages, mode) {
+// pasting uses it. `files` (imageFiles) holds the private files images are
+// acted on from; an image without one has no action.
+function actionFor(entry, binDir, operation, files, mode) {
   if (!entry || !binDir) return null
   if (operation !== "paste" && operation !== "copy" && operation !== "open") return null
   if (entry.type === "image") {
-    if (!isImageMime(entry.mime) || typeof entry.path !== "string" || entry.path.charAt(0) !== "/"
-        || !verifiedImages || verifiedImages[entry.path] !== true) return null
-    if (operation === "open") return { command: ["omasnap", "--notify", entry.path] }
-    if (operation === "copy")
-      return { command: bounded([binDir + "/omarchy-clipboard-paste-file", "--copy-only", entry.mime, entry.path]) }
-    return { command: bounded(["bash", "-c", IMAGE_PASTE_SCRIPT, "omni-paste", pasteMode(mode), entry.mime, entry.path]) }
+    if (!isImageMime(entry.mime) || typeof entry.path !== "string" || entry.path.charAt(0) !== "/" || !files) return null
+    const file = files[entry.path]
+    if (!isImageFile(file, entry.path)) return null
+    if (operation === "open") return { command: ["omasnap", "--notify", file] }
+    if (operation === "copy") return { command: bounded(["perl", "-e", IMAGE_COPY_PROGRAM, "--", entry.mime, file]) }
+    return { command: bounded(["bash", "-c", IMAGE_PASTE_SCRIPT, "omni-paste", pasteMode(mode), entry.mime, file,
+                               IMAGE_COPY_PROGRAM]) }
   }
   if (entry.type !== "text" || typeof entry.text !== "string" || !entry.text) return null
   if (operation === "open") {
@@ -645,6 +810,8 @@ function actionFor(entry, binDir, operation, verifiedImages, mode) {
   return { command: bounded(argv), input: entry.text }
 }
 
+// Omarchy's clipboard helpers come with its clipboard service (4.5+), so
+// this one being there says the history can be. Images never go through it.
 function helpersCheckCommand(binDir) {
   return ["timeout", "-k", "1", "2", "test", "-x", binDir + "/omarchy-clipboard-paste-file"]
 }
@@ -676,8 +843,13 @@ if (typeof module !== "undefined") {
     toClipboardRow,
     clipboardRows,
     entryAt,
-    imageStatCommand,
-    previewablePaths,
+    MAX_COPY_BYTES,
+    IMAGE_LINK_PROGRAM,
+    IMAGE_COPY_PROGRAM,
+    imageDirFor,
+    linkDirFor,
+    imageLinkCommand,
+    imageFiles,
     imageTimes,
     ageText,
     imageSource,

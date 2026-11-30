@@ -18,11 +18,12 @@ Item {
 
   // Parsed by Clipboard.parseHistory; emptied when the menu closes.
   property var entries: []
-  // Image files a thumbnail may be drawn from, { path: true }
-  // (Clipboard.previewablePaths): filled by one stat after the history is
-  // read, so a row shows its picture only once its file has passed.
-  property var previewable: ({})
-  // When each image was copied ({ path: mtime }), from the same stat.
+  // Omni's private reference to each image file that passed the check,
+  // { path: private file } (Clipboard.imageFiles): filled by one bounded
+  // helper after the history is read, so a row shows its picture, and can be
+  // acted on, only once its file has passed. Nothing uses the history's path.
+  property var imageFiles: ({})
+  // When each image was copied ({ path: mtime }), from the same helper.
   property var imageTimes: ({})
   // "idle" until read this open, then "loading", "ready", "missing" (no
   // history file, or Omarchy's helpers are not installed) or "error".
@@ -45,9 +46,11 @@ Item {
   // Where Omarchy's Clipboard.qml keeps the history and its helpers look
   // entries up -- under $HOME, whatever XDG_STATE_HOME says.
   readonly property string historyPath: clip.homeDir + "/.local/state/omarchy/clipboard-history.json"
-  // Where Omarchy's capture script saves copied images.
-  readonly property string imageDir: (Quickshell.env("XDG_STATE_HOME") || clip.homeDir + "/.local/state")
-    + "/omarchy/clipboard-images/"
+  // Where Omarchy's capture script saves copied images, and Omni's private
+  // folder of references to the ones that passed (Clipboard.imageLinkCommand).
+  readonly property string stateHome: Quickshell.env("XDG_STATE_HOME") || clip.homeDir + "/.local/state"
+  readonly property string imageDir: Clipboard.imageDirFor(clip.stateHome)
+  readonly property string linkDir: Clipboard.linkDirFor(clip.stateHome)
 
   readonly property bool clipboardNeeded: clip.menu.opened && !clip.menu.dmenuActive
     && clip.menu.activeTab === "clipboard"
@@ -77,7 +80,7 @@ Item {
       activeWindowProc.command = Clipboard.activeWindowCommand()
       activeWindowProc.running = true
     }
-    clip.previewable = ({})
+    clip.imageFiles = ({})
     clip.imageTimes = ({})
     clip.historyRead = false
     clip.helpersChecked = false
@@ -97,22 +100,23 @@ Item {
     if (!clip.menu.opened) return
     clip.status = !clip.helpersPresent ? "missing" : clip.historyStatus
     if (clip.menu.activeTab === "clipboard") clip.menu.rebuildDisplay(true)
-    if (clip.status === "ready") clip.checkImages()
+    if (clip.status === "ready" || clip.historyStatus === "missing") clip.checkImages()
   }
 
-  // The image files are looked at once per read, after the list is on
-  // screen: one stat, bounded in time, NUL-separated. Until it answers (or
-  // if it fails) image rows keep their icon.
+  // The image files are checked once per read, after the list is on screen:
+  // one helper, bounded in time and output, NUL-separated. Until it answers
+  // (or if it fails) image rows keep their icon and have no action. With no
+  // history file it runs with no names, which empties the private folder.
   function checkImages() {
-    const command = Clipboard.imageStatCommand(clip.entries)
-    if (!command || imageStatProc.running) return
-    imageStatProc.entries = clip.entries
-    imageStatProc.command = command
-    imageStatProc.running = true
+    const command = Clipboard.imageLinkCommand(clip.stateHome, clip.entries)
+    if (!command || imageLinkProc.running) return
+    imageLinkProc.entries = clip.entries
+    imageLinkProc.command = command
+    imageLinkProc.running = true
   }
 
   function rows(query) {
-    return clip.status === "ready" ? Clipboard.clipboardRows(clip.entries, query, clip.previewable, clip.filter.id, clip.imageTimes, clip.menu.strings) : []
+    return clip.status === "ready" ? Clipboard.clipboardRows(clip.entries, query, clip.imageFiles, clip.filter.id, clip.imageTimes, clip.menu.strings) : []
   }
 
   function cycleFilter() {
@@ -154,7 +158,7 @@ Item {
   function runAction(index, operation) {
     if (actionProc.running) return
     const action = Clipboard.actionFor(Clipboard.entryAt(clip.entries, index), clip.binDir, operation,
-                                          clip.previewable, clip.pasteMode)
+                                          clip.imageFiles, clip.pasteMode)
     if (!action) return
     clip.menu.closeLauncher()
     if (action.input === undefined) {
@@ -195,7 +199,7 @@ Item {
       if (clip.menu.opened) return
       clip.readThisOpen = false
       clip.entries = []
-      clip.previewable = ({})
+      clip.imageFiles = ({})
       clip.imageTimes = ({})
       clip.status = "idle"
       clip.pasteMode = "app"
@@ -224,25 +228,26 @@ Item {
   }
 
   Process {
-    id: imageStatProc
-    // The entries the stat was started for: an answer for an older read is
+    id: imageLinkProc
+    // The entries the helper was started for: an answer for an older read is
     // dropped rather than applied to a newer one.
     property var entries: []
     stdout: StdioCollector {
-      id: imageStatOut
+      id: imageLinkOut
       waitForEnd: true
     }
     onExited: function(exitCode, exitStatus) {
-      // stat exits 1 when one file is gone; the records it did print stand.
+      // The helper prints only files it verified, so whatever it printed
+      // stands; a refused folder prints nothing (exit 1).
       if (!clip.menu.opened) return
       // Started for a read that has since been replaced: look again for this one.
-      if (imageStatProc.entries !== clip.entries) {
+      if (imageLinkProc.entries !== clip.entries) {
         if (clip.status === "ready") Qt.callLater(clip.checkImages)
         return
       }
       if (exitStatus) return
-      clip.previewable = Clipboard.previewablePaths(imageStatOut.text || "", clip.entries, Clipboard.MAX_IMAGE_BYTES)
-      clip.imageTimes = Clipboard.imageTimes(imageStatOut.text || "", clip.entries)
+      clip.imageFiles = Clipboard.imageFiles(imageLinkOut.text || "", clip.entries, clip.linkDir, Clipboard.MAX_IMAGE_BYTES)
+      clip.imageTimes = Clipboard.imageTimes(imageLinkOut.text || "", clip.entries)
       if (clip.menu.activeTab === "clipboard") clip.menu.rebuildDisplay(true)
     }
   }

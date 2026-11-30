@@ -166,7 +166,8 @@ const idKeys = {
   "clipboard.none.": Clipboard.FILTERS.filter(f => f.kind).map(f => [f.id, "No " + f.noun + " in clipboard history"]),
   "prompt.clipboard.": Clipboard.FILTERS.filter(f => f.kind).map(f => [f.id, "Search clipboard " + f.noun + "…"]),
   "settings.cursorStyle.": Settings.CURSOR_STYLES.map(s => [s, s.charAt(0).toUpperCase() + s.slice(1)]),
-  "settings.group.": Array.from(read("BarWidget.qml").matchAll(/\{ id: "(\w+)", label: "([^"]+)", icon:/g)).map(m => [m[1], m[2]])
+  "settings.group.": Array.from(read("BarWidget.qml").matchAll(/\{ id: "(\w+)", label: "([^"]+)", icon:/g)).map(m => [m[1], m[2]]),
+  "categories.": require(path.join(root, "AppCategories.js")).GROUPS.map(g => [g.id, g.label])
 }
 eq(Object.keys(prefixes).sort(), Object.keys(idKeys).sort(), "every key built from an id is listed here")
 for (const prefix of Object.keys(idKeys)) {
@@ -186,13 +187,8 @@ for (const file of SOURCES.filter(f => f.endsWith(".js"))) {
     eq({ one: m[2], other: m[3] }, en[m[1]], file + ": the English plural of " + m[1])
 }
 
-// Keys pre-added for the Apps category filter (AppCategories.js), so it can
-// be wired after its branch merges.
-const categoryIds = fs.existsSync(path.join(root, "AppCategories.js"))
-  ? require(path.join(root, "AppCategories.js")).GROUPS.map(g => g.id)
-  : ["all", "development", "graphics", "internet", "office", "media", "games", "education", "science", "system",
-     "utilities", "settings", "other"]
-for (const id of categoryIds) assert(typeof en["categories." + id] === "string", "categories." + id + " is in en.json")
+// The Apps category filter: its chips (FileBar, categories.<id>), the
+// setting and its key.
 assert(en["keys.category"] === "category" && en["settings.appCategories"] === "App categories", "the category filter's key and setting")
 
 // ------------------------------------------------- the models translate --
@@ -207,6 +203,13 @@ const marked = {
 const sheet = KeySheet.cheatsheet(marked)
 assert(sheet.every(g => /^⟦/.test(g.title) && g.keys.every(k => /^⟦keys\./.test(k[1]))), "the key sheet is translated, group and key")
 assert(sheet.every((g, i) => g.keys.every((k, j) => k[0] === KeySheet.CHEATSHEET[i].keys[j][0])), "the keys themselves stay as they are")
+const categoryOn = KeySheet.sheetFor({ appCategories: true }, marked)
+const categoryOff = KeySheet.sheetFor({ appCategories: false }, marked)
+assert(categoryOn[3].keys.some(k => k[0] === "^F" && k[1] === "⟦keys.category⟧"), "the sheet's category key is translated while the filter is on")
+assert(!categoryOff.some(g => g.keys.some(k => k[1] === "⟦keys.category⟧")), "and left out while it is off")
+eq(categoryOff.reduce((n, g) => n + g.keys.length, 0), categoryOn.reduce((n, g) => n + g.keys.length, 0) - 1, "nothing else is left out")
+assert(KeySheet.tabKeys({ tab: "apps", appCategories: true }, marked).some(k => k[0] === "^F" && k[1] === "⟦keys.category⟧"),
+       "the Apps footer's category key is translated")
 for (const tab of ["all", "apps", "windows", "clipboard", "files", "folders", "system"]) {
   const keys = KeySheet.tabKeys({ tab, twoPane: tab === "system", matches: true, canReorder: true, hasRoots: true }, marked)
   assert(keys.every(k => /^⟦keys\./.test(k[1])), tab + ": every footer key is translated")

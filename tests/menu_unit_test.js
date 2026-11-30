@@ -11,6 +11,7 @@ const root = path.join(__dirname, "..")
 const Tabs = require(path.join(root, "Tabs.js"))
 const AllTiles = require(path.join(root, "AllTiles.js"))
 const Pinned = require(path.join(root, "Pinned.js"))
+const AppCategories = require(path.join(root, "AppCategories.js"))
 const FileSearch = require(path.join(root, "FileSearch.js"))
 const MenuModel = require(path.join(root, "MenuModel.js"))
 const Settings = require(path.join(root, "Settings.js"))
@@ -293,6 +294,167 @@ eq(Tabs.sectionHeader("bogus"), "", "sectionHeader of an unknown id is empty")
   const one = AllTiles.layout([app("p1"), app("p2"), rest("a")], "pinned", 3, true)
   eq([one[0].lines, AllTiles.step(one, 1, 1, 3), AllTiles.step(one, 2, -1, 3)], [1, 2, 0],
      "a one-line block steps like a strip")
+}
+
+// --------------------------------------------------------- app categories --
+{
+  const fs = require("fs"), vm = require("vm")
+  const ids = groups => groups.map(g => g.id)
+
+  // A fixed set of groups in a fixed order; every label is in the module.
+  eq(ids(AppCategories.GROUPS), ["all", "development", "graphics", "internet", "office", "media", "games",
+                                 "education", "science", "system", "utilities", "settings", "other"],
+     "the category groups in their fixed order")
+  eq(AppCategories.GROUPS.map(g => g.label), ["All", "Development", "Graphics", "Internet", "Office", "Media",
+                                              "Games", "Education", "Science", "System", "Utilities", "Settings", "Other"],
+     "and their labels")
+
+  // Mapping: each freedesktop main category to its group.
+  const main = { Development: "development", Graphics: "graphics", Network: "internet", Office: "office",
+                 AudioVideo: "media", Audio: "media", Video: "media", Game: "games", Education: "education",
+                 Science: "science", System: "system", Utility: "utilities", Settings: "settings" }
+  for (const category in main) eq(AppCategories.groupsFor([category]), [main[category]], category + " is in " + main[category])
+  eq(AppCategories.groupsFor(["GTK", "Network", "WebBrowser"]), ["internet"], "additional categories go with the main one")
+  eq(AppCategories.groupsFor(["game", " Utility "]), ["games", "utilities"], "case and stray spaces are ignored")
+
+  // Several main categories: in each of their groups, once, in group order.
+  eq(AppCategories.groupsFor(["Game", "AudioVideo", "Video", "Development"]), ["development", "media", "games"],
+     "an app with several main categories is in each of their groups")
+
+  // Unknown categories, or none: Other.
+  eq(AppCategories.groupsFor(["TextEditor", "X-Omarchy"]), ["other"], "only additional or unknown categories: Other")
+  eq(AppCategories.groupsFor([]), ["other"], "no categories: Other")
+  for (const bad of [undefined, null, "Game;", 7, {}])
+    eq(AppCategories.groupsFor(bad), ["other"], "not a list is no categories: " + JSON.stringify(bad))
+  eq(AppCategories.groupsFor(["constructor", "__proto__", "toString", "all", "other", 3, null]), ["other"],
+     "object keys, group ids and non-strings are no main categories")
+
+  // The chips: All, then only the groups that hold an app.
+  const apps = [["development"], ["media", "games"], ["other"]]
+  const shown = AppCategories.shownGroups(apps)
+  eq(ids(shown), ["all", "development", "media", "games", "other"], "empty groups are hidden, All comes first")
+  eq(shown[1], { id: "development", label: "Development" }, "a chip is a group's id and label")
+  eq(ids(AppCategories.shownGroups([["games"], ["games"]])), ["all", "games"], "no Other without an app in it")
+  eq(ids(AppCategories.shownGroups([])), ["all"], "no apps: All alone")
+  eq(ids(AppCategories.shownGroups([undefined])), ["all", "other"], "an app without groups counts as Other")
+
+  // Ctrl+F, and the group kept when the apps change.
+  eq(AppCategories.nextGroup(shown, "all"), "development", "Ctrl+F steps to the next group on offer")
+  eq(AppCategories.nextGroup(shown, "development"), "media", "past the hidden ones")
+  eq(AppCategories.nextGroup(shown, "other"), "all", "and round to All")
+  eq(AppCategories.nextGroup(shown, "office"), "all", "a group not on offer steps back to All")
+  eq(AppCategories.keptGroup(shown, "games"), "games", "a group on offer is kept")
+  eq(AppCategories.keptGroup(AppCategories.shownGroups([["development"]]), "games"), "all",
+     "a group whose last app went falls back to All")
+  eq(AppCategories.keptGroup(shown, "constructor"), "all", "an id that is no group is All")
+  assert(AppCategories.inGroup(["games"], "all") && AppCategories.inGroup(["games"], "bogus"),
+         "All and an unknown id list every app")
+  assert(AppCategories.inGroup(undefined, "other") && !AppCategories.inGroup(undefined, "games"),
+         "an app without groups is listed under Other only")
+
+  // Filter and search: Menu.qml's own appTabRows, over a few apps.
+  const menuSource = fs.readFileSync(path.join(root, "Menu.qml"), "utf8")
+  const app = (id, label, description, categories) => ({ id: "apps." + id, parent: "apps", kind: "app", icon: "",
+    appIcon: "", appId: id, label, description, aliases: [], searchTerms: [], order: 0,
+    appGroups: AppCategories.groupsFor(categories) })
+  const list = [app("code", "Code", "Text Editor", ["Development", "TextEditor"]),
+                app("mpv", "mpv", "Media Player", ["AudioVideo", "Video"]),
+                app("steam", "Steam", "", ["Game", "Network"]),
+                app("vlc", "VLC media player", "Media Player", ["AudioVideo", "Player"]),
+                app("odd", "Oddity", "", [])]
+  const items = {}
+  for (const e of list) items[e.id] = e
+  const order = list.map(e => e.id)
+  const context = { AppCategories, root: {
+    itemOrder: order,
+    item: id => items[id],
+    matchesQuery: (e, q) => MenuModel.matchesQuery(e, q, true),
+    searchScore: (e, q) => MenuModel.searchScore(items, e, q),
+    displayRow: (e, detail, score) => MenuModel.displayRow(items, order, {}, {}, e, detail, score)
+  } }
+  vm.createContext(context)
+  vm.runInContext(menuSource.match(/^  function appTabRows\([^)]*\) \{[^]*?^  \}/m)[0], context)
+  const labels = (query, group) => context.appTabRows(query, group).map(r => r.label)
+  eq(labels("", "all"), ["Code", "mpv", "Oddity", "Steam", "VLC media player"], "All lists every app")
+  eq(labels("", undefined), labels("", "all"), "no group (All's section) lists every app")
+  eq(labels("", "media"), ["mpv", "VLC media player"], "a group lists its apps")
+  eq(labels("", "games"), ["Steam"], "Games")
+  eq(labels("", "internet"), ["Steam"], "a multi-category app is listed in each of its groups")
+  eq(labels("", "other"), ["Oddity"], "an app with no main category is under Other")
+  eq(labels("player", "media").sort(), ["VLC media player", "mpv"], "typing searches within the group")
+  eq(labels("player", "development"), [], "a match outside the group is not listed")
+  eq(labels("steam", "internet"), ["Steam"], "a search in another of its groups finds it")
+  eq(labels("", "bogus"), labels("", "all"), "an unknown group lists every app")
+  assert(!("appGroups" in context.appTabRows("", "all")[0]), "the groups are an item field, not a row role")
+  eq(Object.keys(context.appTabRows("", "games")[0]).sort(), Object.keys(Pinned.padRow(0, "pinned")).sort(),
+     "filtered rows keep the row role set")
+
+  // Wiring in Menu.qml: off is today's tab; on, a group, with the strip only under All.
+  assert(/var group = root\.appCategories \? root\.appCategory : AppCategories\.ALL\n\s*rows = root\.appTabRows\(query, group\)/
+         .test(menuSource), "Apps lists every app while the filter is off")
+  assert(/var pinned = query \|\| group !== AppCategories\.ALL \? \[\] : root\.pinnedRows\(\)/.test(menuSource),
+         "the pinned strip shows only under All")
+  assert(/id === "apps" \? root\.appTabRows\(query\)\n/.test(menuSource), "All's Apps section is never cut to a group")
+  assert(/clipboardCtl\.filterIndex = 0\n\s*root\.appCategory = AppCategories\.ALL/.test(menuSource),
+         "the category starts at All on every open")
+  assert(/readonly property bool appCategoryBarShown: root\.appCategories && [^\n]*\n[^\n]*root\.activeTab === "apps"/
+         .test(menuSource), "the chips show on Apps only while the filter is on")
+  assert(/root\.appCategoryBarShown && event\.modifiers === Qt\.ControlModifier && event\.key === Qt\.Key_F\) \{\n(\s*\/\/[^\n]*\n)?\s*root\.cycleAppCategory\(\)/
+         .test(menuSource), "Ctrl+F cycles the category, only while the chips show")
+  assert(/var groups = AppCategories\.groupsFor\(root\.entryCategories\(entry\)\)/.test(menuSource)
+         && /appGroups: groups\n/.test(menuSource), "every app row carries its groups")
+  assert(/var choices = AppCategories\.shownGroups\(appGroups\)\n[^\n]*root\.appCategoryChoices = choices\n\s*root\.appCategory = AppCategories\.keptGroup\(/
+         .test(menuSource), "the chips follow the apps, and a group that emptied falls back to All")
+  assert(/function setAppCategory\(id\) \{\n\s*if \(!root\.appCategories\) return/.test(menuSource), "no group is picked while off")
+  const fileBarSource = fs.readFileSync(path.join(root, "FileBar.qml"), "utf8")
+  assert(/visible: bar\.menu\.fileBarShown \|\| bar\.clipboard \|\| bar\.apps/.test(fileBarSource)
+         && /readonly property bool apps: bar\.menu\.appCategoryBarShown/.test(fileBarSource), "FileBar draws the category row")
+  assert(/bar\.apps \? bar\.menu\.appCategoryChoices/.test(fileBarSource) && /activeTab: bar\.apps \? bar\.menu\.appCategory/.test(fileBarSource)
+         && /if \(bar\.apps\) bar\.menu\.setAppCategory\(id\)/.test(fileBarSource), "its chips are the groups, and a click picks one")
+  assert(/visible: !bar\.clipboard && !bar\.apps && bar\.files\.hasRoots/.test(fileBarSource)
+         && /visible: !bar\.clipboard && !bar\.apps\n/.test(fileBarSource), "without the Files scope or sort")
+  for (const f of ["AxisView.qml", "KonstruktView.qml"])
+    assert(/FileBar \{[\s\S]{0,40}visible: [^\n]*\.menu\.appCategoryBarShown\)/.test(fs.readFileSync(path.join(root, f), "utf8")),
+           f + " shows the category row")
+  // The card makes room for the row; Konstrukt's list starts under it.
+  assert(/\+ \(fileBar\.visible \? contentSpacing \+ fileBar\.height : 0\)/.test(menuSource), "the card's height counts the row")
+  assert(/height: visible \? chips\.implicitHeight/.test(fileBarSource), "the row is as tall as its chips, wrapped")
+  assert(/y: tabs\.y \+ tabs\.height \+ Style\.space\(16\) \+ \(fileBar\.visible \? fileBar\.height/
+         .test(fs.readFileSync(path.join(root, "KonstruktView.qml"), "utf8")), "Konstrukt's list starts under the row")
+
+  // The setting: off unless it is the boolean true.
+  eq(Settings.APP_CATEGORIES_DEFAULT, false, "the category filter is off by default")
+  eq(Settings.appCategories({}), false, "a missing appCategories is off")
+  eq(Settings.appCategories({ appCategories: true }), true, "true turns it on")
+  eq(Settings.appCategories({ appCategories: false }), false, "false keeps it off")
+  for (const bad of ["true", 1, null, [], {}])
+    eq(Settings.appCategories({ appCategories: bad }), false, "not a boolean is off: " + JSON.stringify(bad))
+  eq([Settings.appCategories(null), Settings.appCategories("x")], [false, false], "no state object is off")
+  // SettingsStore.applyState: read through Settings, a missing key filled in,
+  // a wrong-typed one replaced.
+  const storeSource = fs.readFileSync(path.join(root, "SettingsStore.qml"), "utf8")
+  const apply = state => {
+    const ops = []
+    const menu = { homeDir: "/home/u", searchRoots: [], opened: false, appCategories: false }
+    const c = { store: { menu, stateData: {}, stateWritable: false, stateError: "" }, Settings, Tabs, Roots, Pinned,
+                stateWriteProc: { save: o => ops.push.apply(ops, o) } }
+    vm.createContext(c)
+    vm.runInContext(storeSource.match(/^  function applyState\([^]*?^  }/m)[0], c)
+    c.applyState(JSON.stringify(state), 0, 0)
+    return { on: menu.appCategories, ops: ops.filter(o => o.path[0] === "appCategories") }
+  }
+  eq(apply({}), { on: false, ops: [{ path: ["appCategories"], value: false, missingOnly: true }] },
+     "a missing appCategories reads as off and is written in")
+  eq(apply({ appCategories: true }), { on: true, ops: [] }, "appCategories true is read and left alone")
+  eq(apply({ appCategories: "yes" }), { on: false, ops: [{ path: ["appCategories"], value: false }] },
+     "a wrong-typed appCategories reads as off and is rewritten")
+  // The bar popup: an on/off row in the Tabs group, read the same way.
+  const barSource = fs.readFileSync(path.join(root, "BarWidget.qml"), "utf8")
+  const tabsGroup = barSource.slice(barSource.indexOf('} else if (id === "tabs") {'), barSource.indexOf('} else if (id === "all") {'))
+  assert(/readonly property bool appCategories: Settings\.appCategories\(st\)/.test(barSource), "the popup reads it like the menu")
+  assert(/row\(\{ key: "appCategories", label: tr\("settings\.appCategories"\), value: onOff\(appCategories\), toggle: true/.test(tabsGroup),
+         "the popup's Tabs group switches it on or off")
+  assert(/key === "appCategories"\) setState\("appCategories", !appCategories\)/.test(barSource), "Enter or a click flips it")
 }
 
 // ------------------------------------------------------------ file search --
@@ -1080,7 +1242,8 @@ eq(Windows.focusCommand(""), null, "an empty address is refused")
     { type: "file", text: "x" },
     null, 7, ["nested"],
     { type: "text", text: "Café crème\nline" },
-    { type: "image", path: dir + "sub/c.webp", mime: "image/svg+xml", capturedAt: 5 }
+    { type: "image", path: dir + "c.svg+xml", mime: "image/svg+xml", capturedAt: 5 },
+    { type: "image", path: dir + "sub/d.png", mime: "image/png" }
   ])
   const entries = Clipboard.parseHistory(history, dir)
   eq(entries.map(e => e.index), [0, 1, 2, 18, 19], "valid entries keep their history index, the rest are dropped")
@@ -1093,6 +1256,17 @@ eq(Windows.focusCommand(""), null, "an empty address is refused")
   eq(Clipboard.parseHistory(JSON.stringify(Array(2000).fill("x")), dir).length, Clipboard.MAX_ENTRIES, "entries are capped")
   assert(!Clipboard.isSafeImagePath(dir + "a\u0000.png", dir), "a NUL in an image path is refused")
   assert(!Clipboard.isSafeImagePath(dir + "a//b.png", dir), "an empty path segment is refused")
+  // Only the image folder and one file name, as Omarchy's capture script writes them.
+  const sha = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+  for (const name of [sha + ".png", sha + ".jpg", sha + ".svg+xml", sha + ".vnd.microsoft.icon", "a", "A-b_c.d+e"])
+    assert(Clipboard.isSafeImagePath(dir + name, dir), "an image file name: " + name)
+  for (const name of ["sub/a.png", "a.png/", "./a.png", "../a.png", ".", "..", "x/../a.png", "x/./a.png",
+                      ".hidden.png", "-rf.png", "+a.png", "_a.png", "a b.png", "a\tb.png", "a\nb.png", "a\\b.png",
+                      "a:b.png", "a;b.png", "a$b.png", "a*.png", "café.png", "a\u202e.png", "a".repeat(256), ""])
+    assert(!Clipboard.isSafeImagePath(dir + name, dir), "not an image file name: " + JSON.stringify(name))
+  assert(Clipboard.isSafeImagePath(dir + "a".repeat(255), dir), "a 255-byte name is the longest")
+  assert(!Clipboard.isSafeImagePath("/home/u/.local/state/omarchy/clipboard-imagesX/a.png", dir), "a sibling folder is refused")
+  assert(!Clipboard.isSafeImagePath(dir.slice(0, -1), dir), "the folder itself is refused")
   assert(Clipboard.isImageMime("image/vnd.microsoft.icon") && !Clipboard.isImageMime("image/"), "image mime shape")
 
   const rows = Clipboard.clipboardRows(entries, "")
@@ -1139,7 +1313,9 @@ eq(Windows.focusCommand(""), null, "an empty address is refused")
   eq(Clipboard.entryAt(entries, "--help"), null, "entryAt refuses a non-index")
 
   const bin = "/usr/share/omarchy/bin"
-  const verified = { [png]: true }
+  const links = "/home/u/.local/state/omarchy-menu-omni/clipboard-images/"
+  const privatePng = links + "a.png"
+  const verified = { [png]: privatePng }
   const action = (entry, operation) => Clipboard.actionFor(entry, bin, operation, verified)
   const paste = action(entries[0], "paste")
   eq(paste.command.slice(0, 6), ["timeout", "-k", "1", "10", "bash", "-c"], "bounded text paste")
@@ -1147,14 +1323,26 @@ eq(Windows.focusCommand(""), null, "an empty address is refused")
   assert(paste.command.every(arg => !arg.includes(entries[0].text)), "text stays off the command line")
   eq(action(entries[1], "copy"),
      { command: ["timeout", "-k", "1", "10", "wl-copy"], input: entries[1].text }, "copy legacy text")
+  // Images are acted on only from Omni's private reference, never the history's path.
   const imagePaste = action(entries[2], "paste").command
   eq(imagePaste.slice(0, 6), ["timeout", "-k", "1", "10", "bash", "-c"], "bounded image paste")
-  eq(imagePaste.slice(7), ["omni-paste", "app", "image/png", png], "image paste passes mode, mime and path as arguments")
+  eq(imagePaste.slice(7), ["omni-paste", "app", "image/png", privatePng, Clipboard.IMAGE_COPY_PROGRAM],
+     "image paste passes mode, mime, private file and the copy program as arguments")
   eq(action(entries[2], "paste").input, undefined, "image paste has no stdin")
   eq(action(entries[2], "copy").command,
-     ["timeout", "-k", "1", "10", bin + "/omarchy-clipboard-paste-file", "--copy-only", "image/png", png], "copy checked image")
-  eq(action(entries[2], "open").command, ["omasnap", "--notify", png], "open checked image directly")
+     ["timeout", "-k", "1", "10", "perl", "-e", Clipboard.IMAGE_COPY_PROGRAM, "--", "image/png", privatePng],
+     "copy the checked image from its private file")
+  eq(action(entries[2], "open").command, ["omasnap", "--notify", privatePng], "open the checked image's private file")
+  for (const operation of ["paste", "copy", "open"]) {
+    assert(action(entries[2], operation).command.indexOf(png) < 0, operation + " never uses the history's path")
+    assert(action(entries[2], operation).command.join("\n").indexOf("omarchy-clipboard-paste-file") < 0,
+           operation + " does not reopen the path through Omarchy's helper")
+  }
   eq(Clipboard.actionFor(entries[2], bin, "open", {}), null, "unverified images cannot be opened")
+  eq(Clipboard.actionFor(entries[2], bin, "copy", { [png]: true }), null, "a verified flag without a private file is refused")
+  eq(Clipboard.actionFor(entries[2], bin, "copy", { [png]: "a.png" }), null, "a relative private file is refused")
+  eq(Clipboard.actionFor(entries[2], bin, "copy", { [png]: links + "b.png" }), null, "another image's private file is refused")
+  eq(Clipboard.actionFor(entries[2], bin, "copy", { [png]: links + "a.png\u0000" }), null, "a NUL in a private file is refused")
   eq(action(entries[1], "open").input, entries[1].text, "open legacy text from the snapshot")
   eq(action({ type: "text", text: "Link: https://example.com/a" }, "open"),
      { command: [bin + "/omarchy-launch-browser", "https://example.com/a"] }, "open an HTTP(S) link")
@@ -1172,7 +1360,8 @@ eq(Windows.focusCommand(""), null, "an empty address is refused")
   // Paste target: only a fixed token reaches the command.
   const modeAction = (entry, mode) => Clipboard.actionFor(entry, bin, "paste", verified, mode)
   eq(modeAction(entries[0], "terminal").command.slice(-2), ["omni-paste", "terminal"], "terminal text paste")
-  eq(modeAction(entries[2], "terminal").command.slice(-4), ["omni-paste", "terminal", "image/png", png], "terminal image paste")
+  eq(modeAction(entries[2], "terminal").command.slice(-5, -1), ["omni-paste", "terminal", "image/png", privatePng],
+     "terminal image paste")
   eq(modeAction(entries[0], "kitty; rm -rf ~").command.slice(-1), ["app"], "an unknown mode is app")
   eq(modeAction(entries[0], undefined).command.slice(-1), ["app"], "no mode is app")
   assert(!Clipboard.actionFor(entries[0], bin, "copy", verified, "terminal").command.includes("terminal"), "copy ignores the mode")
@@ -1208,7 +1397,7 @@ eq(Windows.focusCommand(""), null, "an empty address is refused")
     fs.writeFileSync(path.join(temp, "wl-copy"), '#!/bin/sh\ncat > "$TMPDIR/copied"\n', { mode: 0o700 })
     fs.writeFileSync(path.join(temp, "wtype"), '#!/bin/sh\nprintf "%s\\n" "$@" > "$TMPDIR/keys"\n', { mode: 0o700 })
     const run = ({ command, input }) => spawnSync(command[0], command.slice(1), {
-      input, encoding: "utf8", env: { ...process.env, PATH: temp + ":" + process.env.PATH, TMPDIR: temp }
+      input, encoding: "utf8", env: { ...process.env, PATH: temp + ":" + process.env.PATH, TMPDIR: temp }, timeout: 8000
     })
     const text = "--copy-only\nCafé\n" + "x".repeat(140000) + "\n\n"
     const entry = { type: "text", text }
@@ -1224,22 +1413,50 @@ eq(Windows.focusCommand(""), null, "an empty address is refused")
     eq(fs.readFileSync(path.join(temp, "keys"), "utf8"), "-M\nctrl\n-M\nshift\n-k\nv\n-m\nshift\n-m\nctrl\n",
        "terminal paste sends Ctrl+Shift+V")
     fs.unlinkSync(path.join(temp, "keys"))
-    // An image goes to wl-copy straight from its file, with its mime type.
+    // An image goes to wl-copy from its private file, opened and checked by
+    // IMAGE_COPY_PROGRAM, with its mime type.
     const picture = path.join(temp, "a b$(x).png")
     fs.writeFileSync(picture, "\x89PNG fake")
     fs.writeFileSync(path.join(temp, "wl-copy"), '#!/bin/sh\nprintf "%s\\n" "$@" > "$TMPDIR/args"\ncat > "$TMPDIR/copied"\n',
                      { mode: 0o700 })
-    const imageEntry = { type: "image", path: picture, mime: "image/png" }
+    const imageEntry = { type: "image", path: "/nowhere/a b$(x).png", mime: "image/png" }
+    const imageFiles = { [imageEntry.path]: picture }
     for (const [mode, keys] of [["app", "-M\nshift\n-k\nInsert\n-m\nshift\n"],
                                 ["terminal", "-M\nctrl\n-M\nshift\n-k\nv\n-m\nshift\n-m\nctrl\n"]]) {
-      eq(run(Clipboard.actionFor(imageEntry, bin, "paste", { [picture]: true }, mode)).status, 0, mode + " image paste succeeds")
+      eq(run(Clipboard.actionFor(imageEntry, bin, "paste", imageFiles, mode)).status, 0, mode + " image paste succeeds")
       eq(fs.readFileSync(path.join(temp, "args"), "utf8"), "--type\nimage/png\n", mode + " image paste copies with its mime")
       eq(fs.readFileSync(path.join(temp, "copied"), "utf8"), "\x89PNG fake", mode + " image paste copies the file")
       eq(fs.readFileSync(path.join(temp, "keys"), "utf8"), keys, mode + " image paste key")
       fs.unlinkSync(path.join(temp, "keys"))
     }
+    fs.unlinkSync(path.join(temp, "copied"))
+    eq(run(Clipboard.actionFor(imageEntry, bin, "copy", imageFiles)).status, 0, "image copy succeeds")
+    eq(fs.readFileSync(path.join(temp, "copied"), "utf8"), "\x89PNG fake", "image copy hands the checked file to wl-copy")
+    assert(!fs.existsSync(path.join(temp, "keys")), "image copy does not inject keys")
+    // A symlink, a FIFO, an empty or a group-writable file in the private file's place is refused, and nothing is pasted.
+    const swapped = path.join(temp, "swapped")
+    fs.mkdirSync(swapped)
+    const swappedEntry = { type: "image", path: "/nowhere/b.png", mime: "image/png" }
+    const swappedFiles = { [swappedEntry.path]: path.join(swapped, "b.png") }
+    fs.symlinkSync(picture, path.join(swapped, "b.png"))
+    fs.unlinkSync(path.join(temp, "copied"))
+    eq(run(Clipboard.actionFor(swappedEntry, bin, "paste", swappedFiles, "app")).status, 1, "a symlinked private file is refused")
+    eq(run(Clipboard.actionFor(swappedEntry, bin, "copy", swappedFiles)).status, 1, "a symlinked private file is not copied")
+    assert(!fs.existsSync(path.join(temp, "copied")) && !fs.existsSync(path.join(temp, "keys")),
+           "a symlinked private file reaches neither wl-copy nor the paste key")
+    fs.unlinkSync(path.join(swapped, "b.png"))
+    spawnSync("mkfifo", [path.join(swapped, "b.png")])
+    const fifoRun = run(Clipboard.actionFor(swappedEntry, bin, "copy", swappedFiles))
+    eq([fifoRun.status, fifoRun.signal], [1, null], "a FIFO private file is refused at once")
+    fs.unlinkSync(path.join(swapped, "b.png"))
+    fs.writeFileSync(path.join(swapped, "b.png"), "")
+    eq(run(Clipboard.actionFor(swappedEntry, bin, "copy", swappedFiles)).status, 1, "an empty private file is refused")
+    fs.writeFileSync(path.join(swapped, "b.png"), "PNG")
+    fs.chmodSync(path.join(swapped, "b.png"), 0o660)
+    eq(run(Clipboard.actionFor(swappedEntry, bin, "copy", swappedFiles)).status, 1, "a private file others may write to is refused")
+    assert(!fs.existsSync(path.join(temp, "copied")), "nothing refused reaches wl-copy")
     fs.unlinkSync(picture)
-    eq(run(Clipboard.actionFor(imageEntry, bin, "paste", { [picture]: true }, "app")).status, 1, "a vanished image fails")
+    eq(run(Clipboard.actionFor(imageEntry, bin, "paste", imageFiles, "app")).status, 1, "a vanished image fails")
     assert(!fs.existsSync(path.join(temp, "keys")), "a vanished image sends no keys")
     fs.writeFileSync(path.join(temp, "wl-copy"), "#!/bin/sh\nexit 1\n")
     eq(run(paste).status, 1, "copy failure stops paste")
@@ -1253,42 +1470,76 @@ eq(Windows.focusCommand(""), null, "an empty address is refused")
     fs.rmSync(temp, { recursive: true, force: true })
   }
 
-  // Image previews: one stat per read decides which files may be drawn.
-  const webp = dir + "sub/c.webp"
-  eq(Clipboard.imageStatCommand(entries), ["timeout", "-k", "1", "3", "stat", "--printf", "%f\t%s\t%Y\t%n\\0", "--", png, webp],
-     "one bounded stat of the image files, symlinks not followed")
-  eq(Clipboard.imageStatCommand(entries.filter(e => e.type === "text")), null, "no image, no stat")
-  eq(Clipboard.imageStatCommand([entries[2], entries[2]]).slice(-1), [png], "a file is asked about once")
+  // Image previews: one bounded helper per read checks the files and makes
+  // the private references that thumbnails and actions use.
+  const state = "/home/u/.local/state"
+  const svg = dir + "c.svg+xml"
+  eq(Clipboard.imageDirFor(state), dir, "Omarchy's image folder")
+  eq(Clipboard.linkDirFor(state), links, "Omni's private folder")
+  const linkCommand = Clipboard.imageLinkCommand(state, entries)
+  eq(linkCommand.slice(0, 8), ["timeout", "-k", "1", "10", "perl", "-e", Clipboard.IMAGE_LINK_PROGRAM, "--"],
+     "one bounded perl helper, values as argv")
+  eq(linkCommand.slice(8), [state, String(Clipboard.MAX_IMAGE_BYTES), String(Clipboard.MAX_COPY_BYTES), "a.png", "c.svg+xml"],
+     "the state home, the limits, then each image's file name")
+  eq(Clipboard.imageLinkCommand(state, [entries[2], entries[2]]).slice(11), ["a.png"], "a file is asked about once")
+  eq(Clipboard.imageLinkCommand(state, entries.filter(e => e.type === "text")).slice(11), [],
+     "with no image the helper still runs, to empty the private folder")
+  eq(Clipboard.imageLinkCommand(state, [{ type: "image", path: dir + "sub/x.png", mime: "image/png" },
+                                        { type: "image", path: "/etc/passwd", mime: "image/png" },
+                                        { type: "image", path: dir + "../x.png", mime: "image/png" },
+                                        { type: "image", path: "/tmp/clipboard-images/a.png", mime: "image/png" }]).slice(11), [],
+     "only a file name directly in the image folder is passed on")
+  for (const bad of ["", "relative/state", "/a\u0000b", null, undefined, 7, "/" + "a".repeat(1100)])
+    eq(Clipboard.imageLinkCommand(bad, entries), null, "no helper without a usable state home: " + JSON.stringify(bad))
+  const many = Array.from({ length: 600 }, (_, i) => ({ type: "image", path: dir + "p" + i + ".png", mime: "image/png" }))
+  eq(Clipboard.imageLinkCommand(state, many).length - 11, Clipboard.MAX_ENTRIES, "at most MAX_ENTRIES names")
+  assert(/splice\(@names, 500\) if @names > 500;/.test(Clipboard.IMAGE_LINK_PROGRAM), "the helper caps the names itself")
+  for (const program of [Clipboard.IMAGE_LINK_PROGRAM, Clipboard.IMAGE_COPY_PROGRAM])
+    assert(!/\bsystem\b|`|\bqx\b|\bopen\s*\(|\$ENV/.test(program), "no shell, no plain open, no environment in a helper")
+  assert(/O_NOFOLLOW \| O_NONBLOCK/.test(Clipboard.IMAGE_LINK_PROGRAM) && /O_NOFOLLOW \| O_NONBLOCK/.test(Clipboard.IMAGE_COPY_PROGRAM),
+         "both helpers open files without following a symlink or blocking")
+  assert(/exec\('wl-copy', '--type', \$mime\)/.test(Clipboard.IMAGE_COPY_PROGRAM), "wl-copy is started from a list, not a shell")
+
+  // Its output: "name\tsize\tmtime\0" for each verified file, nothing else.
   const big = Clipboard.MAX_IMAGE_BYTES
-  const statText = ["81a4\t1234\t1700000000\t" + png, "a1ff\t20\t1700000000\t" + webp].join("\u0000") + "\u0000"
-  eq(Clipboard.previewablePaths(statText, entries), { [png]: true }, "a regular file passes, a symlink does not")
-  eq(Clipboard.previewablePaths("81a4\t" + (big + 1) + "\t1700000000\t" + png + "\u0000", entries), {}, "a file over the cap is not drawn")
-  eq(Clipboard.previewablePaths("81a4\t" + big + "\t1700000000\t" + png + "\u0000", entries), { [png]: true }, "a file at the cap is")
-  eq(Clipboard.previewablePaths("81a4\t0\t1700000000\t" + png + "\u0000", entries), {}, "an empty file is not drawn")
-  eq(Clipboard.previewablePaths("11a4\t10\t1700000000\t" + png + "\u0000" + "21a4\t10\t1700000000\t" + webp + "\u0000", entries), {},
-     "a FIFO or a device is never handed to the decoder")
-  eq(Clipboard.previewablePaths("81a4\t10\t1700000000\t/etc/passwd\u0000", entries), {}, "a path nobody asked about is ignored")
-  eq(Clipboard.previewablePaths("81a4\t10\t1700000000\t" + png, entries), {}, "an unfinished record is ignored")
-  eq(Clipboard.previewablePaths("zz\t10\t1700000000\t" + png + "\u0000" + "81a4\t-1\t1700000000\t" + png + "\u0000", entries), {},
-     "malformed records are ignored")
-  eq(Clipboard.previewablePaths("81a4\t10\t1700000000\t" + png + "\u0000", entries, 5), {}, "the cap can be given")
-  eq(Clipboard.previewablePaths(null, entries), {}, "no output, no previews")
-  eq(Clipboard.imageTimes("81a4\t10\t1700000000\t" + png + "\u0000", entries), { [png]: 1700000000 }, "image copy time from mtime")
+  const linkOut = ["a.png\t1234\t1700000000", "c.svg+xml\t20\t1700000100"].join("\u0000") + "\u0000"
+  eq(Clipboard.imageFiles(linkOut, entries, links), { [png]: privatePng, [svg]: links + "c.svg+xml" },
+     "each verified image maps to its private file")
+  eq(Clipboard.imageTimes(linkOut, entries), { [png]: 1700000000, [svg]: 1700000100 }, "image copy time from the helper's mtime")
+  eq(Clipboard.imageFiles("a.png\t" + (big + 1) + "\t1700000000\u0000", entries, links), {}, "a file over the cap is not drawn")
+  eq(Clipboard.imageFiles("a.png\t" + big + "\t1700000000\u0000", entries, links), { [png]: privatePng }, "a file at the cap is")
+  eq(Clipboard.imageFiles("a.png\t0\t1700000000\u0000", entries, links), {}, "an empty file is not drawn")
+  eq(Clipboard.imageFiles("a.png\t10\t1700000000\u0000", entries, links, 5), {}, "the cap can be given")
+  eq(Clipboard.imageFiles("passwd\t10\t1\u0000x.png\t10\t1\u0000", entries, links), {}, "a name nobody asked about is ignored")
+  eq(Clipboard.imageFiles("constructor\t10\t1\u0000hasOwnProperty\t10\t1\u0000", entries, links), {},
+     "an Object property name finds no entry")
+  eq(Clipboard.imageFiles("a.png\t10\t1700000000", entries, links), {}, "an unfinished record is ignored")
+  for (const bad of ["../a.png\t10\t1", "/x/a.png\t10\t1", "a.png\t-1\t1", "a.png\t10", "a.png\t10\t1\textra", "a.png\t1e3\t1",
+                     "a.png\t10\t" + "9".repeat(16), ".a.png\t10\t1", "a.png \t10\t1", "\t10\t1", "81a4\t10\t1\t" + png])
+    eq(Clipboard.imageFiles(bad + "\u0000", entries, links), {}, "a malformed record is ignored: " + JSON.stringify(bad))
+  eq(Clipboard.imageFiles(linkOut, entries, "relative/"), {}, "no files without an absolute private folder")
+  eq(Clipboard.imageFiles(linkOut, entries, links.slice(0, -1)), {}, "the private folder ends in /")
+  eq(Clipboard.imageFiles(null, entries, links), {}, "no output, no previews")
+  eq(Clipboard.imageTimes("a.png\t10\t0\u0000", entries), {}, "no copy time without an mtime")
   const now = 1700000000 * 1000
   eq(Clipboard.ageText(1700000000 - 30, now), "just now", "seconds ago")
   eq(Clipboard.ageText(1700000000 - 300, now), "5 min ago", "minutes ago")
   eq(Clipboard.ageText(1700000000 - 7200, now), "2 h ago", "hours ago")
   eq(Clipboard.ageText(1700000000 - 3 * 86400, now), "3 d ago", "days ago")
   assert(/^\d{1,2} [A-Z][a-z]{2} \d{4} \d\d:\d\d$/.test(Clipboard.ageText(1700000000 - 30 * 86400, now)), "older: date and time")
-  assert(/Image · image\/png · 2 h ago/.test(Clipboard.clipboardRows(entries, "png", { [png]: true }, "all", { [png]: Math.floor(Date.now() / 1000) - 7200 })[0].detail),
+  assert(/Image · image\/png · 2 h ago/.test(Clipboard.clipboardRows(entries, "png", verified, "all", { [png]: Math.floor(Date.now() / 1000) - 7200 })[0].detail),
          "an image row says when it was copied")
   eq(Clipboard.imageSource("/a b/x#1?.png"), "file:///a%20b/x%231%3F.png", "an image URL encodes every segment")
   eq(Clipboard.imageSource("relative.png"), "", "a relative path has no URL")
 
   eq(rows.map(r => r.imagePath), ["", "", "", "", ""], "no thumbnail before the files are checked")
-  const shown = Clipboard.clipboardRows(entries, "", { [png]: true, [dir + "x.png"]: true })
-  eq(shown.map(r => r.imagePath), ["", "", png, "", ""], "a checked image row carries its file, every other row \"\"")
+  const shown = Clipboard.clipboardRows(entries, "", { [png]: privatePng, [dir + "x.png"]: links + "x.png" })
+  eq(shown.map(r => r.imagePath), ["", "", privatePng, "", ""],
+     "a checked image row carries its private file, every other row \"\"")
   eq(shown.map(r => r.disabled), [false, false, false, false, true], "unverified images stay listed but cannot be acted on")
+  eq(Clipboard.clipboardRows(entries, "", { [png]: true }).map(r => r.imagePath), ["", "", "", "", ""],
+     "a flag is not a private file: no thumbnail")
+  eq(Clipboard.clipboardRows(entries, "", { [png]: links + "b.png" })[2].imagePath, "", "another image's private file is not drawn")
   assert(shown.every(r => JSON.stringify(Object.keys(r).sort()) === roleSet), "image rows keep the same roles")
   eq(MenuModel.displayRow({}, [], {}, { id: "x", kind: "action", label: "X" }, "", 0, "").imagePath, "",
      "menu rows declare the imagePath role")
@@ -1302,8 +1553,194 @@ eq(Windows.focusCommand(""), null, "an empty address is refused")
   assert(/rowHeightForDetail\(row\.detail, row\.kind, row\.imagePath\)/.test(resultRow), "a row is as tall as the list counts it")
   assert(/asynchronous: true/.test(resultRow) && /cache: false/.test(resultRow) && /Math\.min\(256,/.test(resultRow),
          "thumbnails decode off the UI thread, uncached, capped in size")
-  assert(controller.indexOf("Clipboard.imageStatCommand(clip.entries)") >= 0
-         && controller.indexOf("Clipboard.previewablePaths(") >= 0, "thumbnails wait for the stat")
+  assert(controller.indexOf("Clipboard.imageLinkCommand(clip.stateHome, clip.entries)") >= 0
+         && controller.indexOf("Clipboard.imageFiles(imageLinkOut.text") >= 0, "thumbnails wait for the helper")
+  assert(/if \(clip\.status === "ready" \|\| clip\.historyStatus === "missing"\) clip\.checkImages\(\)/.test(controller),
+         "the helper also runs, with no names, when there is no history, so old links go")
+  assert(/linkDir: Clipboard\.linkDirFor\(clip\.stateHome\)/.test(controller)
+         && /imageDir: Clipboard\.imageDirFor\(clip\.stateHome\)/.test(controller), "both folders come from one state home")
+  assert(!/\bstat\b.*--printf|previewable/.test(controller), "no stat of the history's paths is left")
+  const clipThumb = fs.readFileSync(path.join(root, "ClipThumb.qml"), "utf8")
+  assert(/source: box\.path\.length > 0 \? Clipboard\.imageSource\(box\.path\)/.test(clipThumb)
+         && /source: row\.showsThumb \? Clipboard\.imageSource\(row\.imagePath\)/.test(resultRow),
+         "thumbnails draw only the row's imagePath, the private file")
+  for (const look of ["MalaRow.qml", "WayfinderRow.qml"])
+    assert(/path: row\.showsThumb \? row\.imagePath : ""/.test(fs.readFileSync(path.join(root, look), "utf8")),
+           look + " hands its thumbnail the row's imagePath")
+}
+
+// ------------------------------------------- clipboard image references --
+// The real helpers in throwaway trees: only a regular file the user owns,
+// within the size cap, is reported, through a private hard link (a copy
+// across file systems) that thumbnails and actions then use.
+{
+  const fs = require("fs"), os = require("os"), { spawnSync } = require("child_process")
+  const run = (argv, env) => spawnSync(argv[0], argv.slice(1), { encoding: "utf8", timeout: 15000, env: env || process.env })
+  const helper = (state, max, budget, names) =>
+    run(["perl", "-e", Clipboard.IMAGE_LINK_PROGRAM, "--", state, String(max), String(budget)].concat(names))
+  const records = r => r.stdout.split("\u0000").filter(record => record !== "")
+  const image = (state, name) => ({ type: "image", path: Clipboard.imageDirFor(state) + name, mime: "image/png" })
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "omni-clip-links-"))
+  // Omarchy's layout: $STATE/omarchy/clipboard-images.
+  const tree = name => {
+    const state = path.join(temp, name)
+    fs.mkdirSync(Clipboard.imageDirFor(state), { recursive: true })
+    return state
+  }
+  let elsewhere = ""
+  try {
+    const state = tree("state")
+    const src = Clipboard.imageDirFor(state), links = Clipboard.linkDirFor(state)
+    fs.writeFileSync(src + "a.png", "PNG one")
+    fs.utimesSync(src + "a.png", 1600000000, 1600000000)
+    fs.writeFileSync(path.join(temp, "secret"), "not an image")
+    fs.symlinkSync(path.join(temp, "secret"), src + "link.png")
+    spawnSync("mkfifo", [src + "fifo.png"])
+    fs.writeFileSync(src + "big.png", Buffer.alloc(Clipboard.MAX_IMAGE_BYTES + 1))
+    fs.writeFileSync(src + "empty.png", "")
+    fs.writeFileSync(src + "shared.png", "PNG shared", { mode: 0o620 })
+    fs.chmodSync(src + "shared.png", 0o620)
+    fs.mkdirSync(src + "dir.png")
+    const entries = ["a.png", "link.png", "fifo.png", "big.png", "empty.png", "shared.png", "dir.png", "gone.png"]
+      .map(n => image(state, n))
+    const started = Date.now()
+    const first = run(Clipboard.imageLinkCommand(state, entries))
+    eq([first.status, first.signal], [0, null], "the helper finishes")
+    assert(Date.now() - started < 10000, "a FIFO does not stall the helper")
+    eq(records(first), ["a.png\t7\t1600000000"],
+       "only the regular file is reported (not a symlink, FIFO, file over 16 MiB, empty or group-writable file, " +
+       "folder or missing file)")
+    const source = fs.statSync(src + "a.png"), linked = fs.lstatSync(links + "a.png")
+    assert(linked.isFile() && linked.ino === source.ino && linked.dev === source.dev, "a private hard link to the file checked")
+    eq(fs.readdirSync(links), ["a.png"], "nothing else is in the private folder")
+    eq(fs.statSync(links).mode & 0o777, 0o700, "the private folder is 0700")
+    eq(fs.statSync(path.join(state, "omarchy-menu-omni")).mode & 0o777, 0o700, "a new state folder is 0700")
+    const files = Clipboard.imageFiles(first.stdout, entries, links)
+    eq(files, { [src + "a.png"]: links + "a.png" }, "the menu gets the private file")
+    eq(Clipboard.imageTimes(first.stdout, entries), { [src + "a.png"]: 1600000000 }, "the copy time is the file's mtime")
+    const rows = Clipboard.clipboardRows(entries, "", files)
+    eq(rows.map(r => r.imagePath), [links + "a.png", "", "", "", "", "", "", ""], "only the checked image gets a thumbnail")
+    eq(rows.map(r => r.disabled), [false, true, true, true, true, true, true, true], "the others cannot be acted on")
+
+    // Copy and paste hand wl-copy the private file's own descriptor.
+    const bin = path.join(temp, "bin")
+    fs.mkdirSync(bin)
+    fs.writeFileSync(path.join(bin, "wl-copy"), '#!/bin/sh\nprintf "%s\\n" "$@" > "$TMPDIR/args"\ncat > "$TMPDIR/copied"\n', { mode: 0o700 })
+    fs.writeFileSync(path.join(bin, "wtype"), '#!/bin/sh\nprintf "%s\\n" "$@" > "$TMPDIR/keys"\n', { mode: 0o700 })
+    const env = Object.assign({}, process.env, { PATH: bin + ":" + process.env.PATH, TMPDIR: temp })
+    const act = operation => run(Clipboard.actionFor(entries[0], bin, operation, files, "terminal").command, env)
+    eq(act("copy").status, 0, "copying the checked image succeeds")
+    eq([fs.readFileSync(path.join(temp, "args"), "utf8"), fs.readFileSync(path.join(temp, "copied"), "utf8")],
+       ["--type\nimage/png\n", "PNG one"], "wl-copy gets the image and its mime type")
+    assert(!fs.existsSync(path.join(temp, "keys")), "copying sends no key")
+    eq(act("paste").status, 0, "pasting the checked image succeeds")
+    eq(fs.readFileSync(path.join(temp, "keys"), "utf8"), "-M\nctrl\n-M\nshift\n-k\nv\n-m\nshift\n-m\nctrl\n",
+       "and sends the terminal paste key after it")
+    fs.unlinkSync(path.join(temp, "keys"))
+    fs.unlinkSync(path.join(temp, "copied"))
+    fs.unlinkSync(links + "a.png")
+    fs.symlinkSync(path.join(temp, "secret"), links + "a.png")
+    eq(act("paste").status, 1, "a symlink in the private file's place is refused")
+    assert(!fs.existsSync(path.join(temp, "copied")) && !fs.existsSync(path.join(temp, "keys")),
+           "and reaches neither wl-copy nor the paste key")
+
+    // The next read: a matching link is kept, a stale entry is removed, a
+    // fresh temporary file (another run's) is left alone.
+    fs.unlinkSync(links + "a.png")
+    eq(records(run(Clipboard.imageLinkCommand(state, entries))), ["a.png\t7\t1600000000"], "the next read links it again")
+    const kept = fs.lstatSync(links + "a.png").ino
+    fs.writeFileSync(links + "stale.png", "old")
+    fs.writeFileSync(links + ".new.1.1", "")
+    eq(records(run(Clipboard.imageLinkCommand(state, entries))), ["a.png\t7\t1600000000"], "the same answer on every read")
+    eq(fs.lstatSync(links + "a.png").ino, kept, "a matching private link is kept")
+    assert(!fs.existsSync(links + "stale.png"), "a private entry no longer in the history is removed")
+    assert(fs.existsSync(links + ".new.1.1"), "a fresh temporary file is left for its run")
+    fs.unlinkSync(links + ".new.1.1")
+    eq(records(helper(state, 7, 0, ["a.png", "a.png"])), ["a.png\t7\t1600000000"], "a name given twice is reported once; a link costs no copy budget")
+    eq(records(helper(state, 6, 0, ["a.png"])), [], "a byte over the cap is refused")
+    assert(!fs.existsSync(links + "a.png"), "and its private link is removed")
+    const hostile = helper(state, 100, 100, ["../omarchy/clipboard-images/a.png", "/etc/passwd", ".a.png", "a.png/", "-x", "a b.png"])
+    eq([hostile.status, hostile.stdout], [0, ""], "the helper checks the names itself")
+
+    // A file swapped for a symlink after it was linked: refused, and the old link goes.
+    eq(records(run(Clipboard.imageLinkCommand(state, entries))).length, 1, "linked again")
+    fs.renameSync(src + "a.png", path.join(temp, "a-moved.png"))
+    fs.symlinkSync(path.join(temp, "a-moved.png"), src + "a.png")
+    eq(records(run(Clipboard.imageLinkCommand(state, entries))), [], "a source swapped for a symlink is refused")
+    assert(!fs.existsSync(links + "a.png"), "and the earlier private link is removed")
+    fs.unlinkSync(src + "a.png")
+    fs.renameSync(path.join(temp, "a-moved.png"), src + "a.png")
+
+    // Unsafe folders: nothing is reported.
+    fs.chmodSync(links, 0o750)
+    eq([helper(state, 100, 0, ["a.png"]).stdout, fs.existsSync(links + "a.png")], ["", false],
+       "a private folder others may enter is refused")
+    fs.chmodSync(links, 0o700)
+    fs.chmodSync(path.join(state, "omarchy-menu-omni"), 0o770)
+    eq(helper(state, 100, 0, ["a.png"]).stdout, "", "a state folder others may write to is refused")
+    fs.chmodSync(path.join(state, "omarchy-menu-omni"), 0o700)
+    fs.renameSync(links, path.join(temp, "decoy"))
+    fs.symlinkSync(path.join(temp, "decoy"), links.slice(0, -1))
+    const decoy = helper(state, 100, 0, ["a.png"])
+    eq([decoy.status, decoy.stdout, fs.readdirSync(path.join(temp, "decoy"))], [1, "", []],
+       "a symlinked private folder is refused and left untouched")
+    fs.unlinkSync(links.slice(0, -1))
+    const state2 = path.join(temp, "state2")
+    fs.mkdirSync(path.join(state2, "omarchy"), { recursive: true })
+    fs.symlinkSync(src, path.join(state2, "omarchy", "clipboard-images"))
+    fs.mkdirSync(Clipboard.linkDirFor(state2), { recursive: true, mode: 0o700 })
+    fs.writeFileSync(Clipboard.linkDirFor(state2) + "a.png", "earlier")
+    const viaLink = run(Clipboard.imageLinkCommand(state2, [image(state2, "a.png")]))
+    eq([viaLink.status, viaLink.stdout], [1, ""], "a symlinked clipboard-images folder reports nothing")
+    eq(fs.readdirSync(Clipboard.linkDirFor(state2)), [], "and empties the private folder")
+    const state3 = path.join(temp, "state3")
+    fs.mkdirSync(state3)
+    fs.symlinkSync(path.join(state, "omarchy"), path.join(state3, "omarchy"))
+    const viaParent = run(Clipboard.imageLinkCommand(state3, [image(state3, "a.png")]))
+    eq([viaParent.status, viaParent.stdout], [1, ""], "a symlinked omarchy folder reports nothing")
+    assert(!fs.existsSync(path.join(state3, "omarchy-menu-omni")), "and makes no private folder")
+
+    // Across file systems no hard link can be made: the checked bytes are copied.
+    const here = fs.statSync(temp).dev
+    const otherRoot = [process.env.XDG_RUNTIME_DIR, "/dev/shm", "/var/tmp"].find(dir => {
+      try {
+        return !!dir && fs.statSync(dir).isDirectory() && fs.statSync(dir).dev !== here
+      } catch (error) {
+        return false
+      }
+    })
+    if (!otherRoot) {
+      console.log("SKIP copy fallback: no second file system next to " + os.tmpdir())
+    } else {
+      elsewhere = fs.mkdtempSync(path.join(otherRoot, "omni-clip-links-"))
+      const state4 = tree("state4")
+      const src4 = Clipboard.imageDirFor(state4), links4 = Clipboard.linkDirFor(state4)
+      fs.writeFileSync(src4 + "b.png", "PNG copy")
+      fs.utimesSync(src4 + "b.png", 1600000000, 1600000500)
+      fs.symlinkSync(path.join(temp, "secret"), src4 + "s.png")
+      fs.symlinkSync(elsewhere, path.join(state4, "omarchy-menu-omni"))
+      const entries4 = [image(state4, "b.png"), image(state4, "s.png")]
+      const copied = run(Clipboard.imageLinkCommand(state4, entries4))
+      eq(records(copied), ["b.png\t8\t1600000500"], "a file on another file system is reported through a copy")
+      eq(fs.readdirSync(links4), ["b.png"], "a symlink is not copied either")
+      const copy = fs.lstatSync(links4 + "b.png")
+      assert(copy.isFile() && copy.dev !== fs.statSync(src4 + "b.png").dev && copy.nlink === 1, "a private copy, not a link")
+      eq([copy.mode & 0o777, Math.floor(copy.mtimeMs / 1000)], [0o600, 1600000500], "the copy is 0600 with the source's mtime")
+      eq(fs.readFileSync(links4 + "b.png", "utf8"), "PNG copy", "the copy has the checked bytes")
+      eq(records(run(Clipboard.imageLinkCommand(state4, entries4))), ["b.png\t8\t1600000500"], "the next read")
+      eq(fs.lstatSync(links4 + "b.png").ino, copy.ino, "reuses a copy of the same size and mtime")
+      fs.unlinkSync(links4 + "b.png")
+      const tight = helper(state4, 100, 7, ["b.png"])
+      eq([tight.status, tight.stdout, fs.readdirSync(links4)], [0, "", []], "no copy past the run's copy budget, no partial file")
+      const copyFiles = Clipboard.imageFiles(copied.stdout, entries4, links4)
+      eq(records(run(Clipboard.imageLinkCommand(state4, entries4))).length, 1, "copied again")
+      eq(run(Clipboard.actionFor(entries4[0], bin, "copy", copyFiles).command, env).status, 0, "a private copy can be copied")
+      eq(fs.readFileSync(path.join(temp, "copied"), "utf8"), "PNG copy", "from its own bytes")
+    }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true })
+    if (elsewhere) fs.rmSync(elsewhere, { recursive: true, force: true })
+  }
 }
 
 // ---------------------------------------------------- clipboard filters --
@@ -1430,9 +1867,9 @@ eq(Windows.focusCommand(""), null, "an empty address is refused")
   // The full footer (the looks also have a short one, which says ^F).
   const fullFooter = menuSource.slice(menuSource.indexOf("function fullFooterHints"))
   assert(/Ctrl\+F " \+ t\("keys\.type"\)/.test(fullFooter.match(/activeTab === "clipboard"\)\s*return [^\n]*/)[0]), "footer mentions Ctrl+F")
-  assert(/clipboardRows\(clip\.entries, query, clip\.previewable, clip\.filter\.id, clip\.imageTimes, clip\.menu\.strings\)/.test(controller), "rows use the filter")
+  assert(/clipboardRows\(clip\.entries, query, clip\.imageFiles, clip\.filter\.id, clip\.imageTimes, clip\.menu\.strings\)/.test(controller), "rows use the filter")
   assert(controller.indexOf("Clipboard.activeWindowCommand()") >= 0
-         && /clip\.previewable, clip\.pasteMode\)/.test(controller)
+         && /clip\.imageFiles, clip\.pasteMode\)/.test(controller)
          && /Clipboard\.pasteModeFor\(activeWindowOut\.text/.test(controller), "paste follows the window under the launcher")
 }
 
@@ -1687,7 +2124,7 @@ assert(KeySheet.CHEATSHEET.every(g => g.title && g.keys.length > 0 && g.keys.eve
   assert(KeySheet.CHEATSHEET.some(g => g.keys.some(k => k[0] === "^?")), "the sheet lists its own key")
   const fs = require("fs")
   for (const f of ["KeySheetPanel.qml", "AxisView.qml", "KonstruktView.qml"])
-    assert(/KeySheet\.(CHEATSHEET|sheetLines\(\)|cheatsheet\()/.test(fs.readFileSync(path.join(root, f), "utf8")), f + " draws the sheet from KeySheet")
+    assert(/KeySheet\.(CHEATSHEET|sheetLines\(|sheetFor\(|cheatsheet\()/.test(fs.readFileSync(path.join(root, f), "utf8")), f + " draws the sheet from KeySheet")
   const menu = fs.readFileSync(path.join(root, "Menu.qml"), "utf8")
   assert(!/overlayActive:[^\n]*\n[^\n]*cheatOpen/.test(menu), "the full-screen views stay up for the key sheet")
   assert(/active: root\.cheatOpen && !root\.overlayActive/.test(menu), "the card's sheet only where no view draws one")
@@ -1716,6 +2153,25 @@ assert(KeySheet.CHEATSHEET.every(g => g.title && g.keys.length > 0 && g.keys.eve
   const appsFull = KeySheet.footerText(keys({ tab: "apps", canReorder: true }), true, false)
   assert(appsFull.includes("del uninstall") && appsFull.includes("^shift ←→ move the pin"), "the views' apps footer has Del and the pin move")
   assert(!KeySheet.footerText(keys({ tab: "apps" }), true, false).includes("move the pin"), "no pin move off the pins")
+  // The Apps category filter's key, only while it is on (state.json "appCategories").
+  eq(caps({ tab: "apps", appCategories: true }), ["↵", "shift ↵", "^P", "^G", "^F", "^?"], "apps keycaps with the category filter")
+  assert(!keys({ tab: "apps" }).some(k => k[0] === "^F"), "no ^F on Apps while the category filter is off")
+  assert(KeySheet.footerText(keys({ tab: "apps", appCategories: true }), false, false).includes("^F category")
+         && KeySheet.footerText(keys({ tab: "apps", appCategories: true }), true, false).includes("^F category"),
+         "the short and the views' footers say ^F category")
+  eq(keys({ tab: "clipboard", appCategories: true }), keys({ tab: "clipboard" }), "only Apps gains the category key")
+  const appsGroup = sheet => sheet.find(g => g.title === "Apps and System")
+  assert(appsGroup(KeySheet.sheetFor({ appCategories: true })).keys.some(k => k[0] === "^F" && k[1] === "category"),
+         "the key sheet lists ^F category in the Apps group while the filter is on")
+  assert(!KeySheet.sheetFor({ appCategories: false }).some(g => g.keys.some(k => k[1] === "category"))
+         && !KeySheet.sheetFor().some(g => g.keys.some(k => k[1] === "category")), "and leaves it out while off")
+  eq(KeySheet.sheetFor({}).reduce((n, g) => n + g.keys.length, 0), KeySheet.CHEATSHEET.reduce((n, g) => n + g.keys.length, 0) - 1,
+     "nothing else is left out")
+  assert(/hasRoots: fileCtl\.hasRoots,\n\s*appCategories: root\.appCategories\n/.test(menu), "the footers follow the setting")
+  assert(/root\.appCategories \? " · Ctrl\+F " \+ t\("keys\.category"\) : ""/.test(menu), "the long footer too")
+  for (const [f, who] of [["KeySheetPanel.qml", "sheet"], ["AxisView.qml", "axis"], ["KonstruktView.qml", "kon"]])
+    assert(new RegExp("KeySheet\\.sheetFor\\(\\{ appCategories: " + who + "\\.menu\\.appCategories \\}, " + who + "\\.menu\\.strings\\)")
+             .test(fs.readFileSync(path.join(root, f), "utf8")), f + " draws the key sheet for the setting")
   eq(caps({ tab: "files" }), ["↵", "^F", "^S", "^L", "^?"], "files keycaps without roots")
   eq(caps({ tab: "folders", hasRoots: true }), ["↵", "^F", "^R", "^S", "^L", "^?"], "^R only with search roots")
   const filesFull = KeySheet.footerText(keys({ tab: "files" }), true, false)

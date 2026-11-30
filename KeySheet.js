@@ -10,18 +10,31 @@ function translator(strings) {
   return strings && typeof strings.t === "function" ? strings.t : function(key, english) { return english }
 }
 
-// Every key, for the "?" sheet: groups of [keys, what they do].
-function cheatsheet(strings) {
+// The Apps category filter's key: on the sheet only while the filter is on
+// (state.json "appCategories"; sheetFor leaves it out otherwise).
+var CATEGORY_KEY = "^F"
+
+// Every key, for the "?" sheet: groups of [keys, what they do]. The Apps
+// group lists the category filter's key unless withCategory is false.
+function cheatsheet(strings, withCategory) {
   var t = translator(strings)
+  var category = withCategory === false ? [] : [[CATEGORY_KEY, t("keys.category", "category")]]
   return [
     { title: t("keySheet.anywhere", "Anywhere"), keys: [["↑ ↓", t("keys.move", "move")], ["↵", t("keys.open", "open")], ["alt 1…9", t("keys.openRow", "open that row")], ["⇥ / shift ⇥", t("keys.nextPreviousTab", "next / previous tab")], ["^1…9", t("keys.tabByPosition", "tab by position (hold ^ to see)")], ["esc", t("keys.clearThenClose", "clear, then close")], ["ai …", t("keys.askTheAi", "ask the AI")], ["/", t("keys.commands", "commands")], ["alt L / alt shift L", t("keys.nextPreviousLook", "next / previous look")], ["^?", t("keys.thisSheet", "this sheet")]] },
     { title: t("keySheet.cardPosition", "Where the card sits"), keys: [["alt ← → ↑ ↓", t("keys.moveIt", "move it")], ["alt shift ← → ↑ ↓", t("keys.nudgeIt", "nudge it")], ["alt 0", t("keys.backToDefault", "back to the default")]] },
     { title: t("keySheet.filesFolders", "Files and folders"), keys: [["alt ↵", t("keys.openTheFolder", "open the folder")], ["^C", t("keys.copyThePath", "copy the path")], ["^T", t("keys.terminalThere", "terminal there")], ["^F / ^S / ^L", t("keys.typeSortLimit", "type / sort / limit")], ["^R", t("keys.whereRoots", "where (search roots)")]] },
-    { title: t("keySheet.appsSystem", "Apps and System"), keys: [["shift ↵", t("keys.newWindow", "new window")], ["^P", t("keys.pinOrUnpin", "pin or unpin")], ["^shift ← →", t("keys.moveAPin", "move a pin")], ["^G", t("keys.listOrGrid", "list or grid")], ["del", t("keys.uninstall", "uninstall")], ["→ / ←", t("keys.intoOutOfMenu", "into / out of a menu")], ["^↑ ^↓", t("keys.nextSystemMatch", "next System match")]] },
+    { title: t("keySheet.appsSystem", "Apps and System"), keys: [["shift ↵", t("keys.newWindow", "new window")], ["^P", t("keys.pinOrUnpin", "pin or unpin")], ["^shift ← →", t("keys.moveAPin", "move a pin")], ["^G", t("keys.listOrGrid", "list or grid")]].concat(category, [["del", t("keys.uninstall", "uninstall")], ["→ / ←", t("keys.intoOutOfMenu", "into / out of a menu")], ["^↑ ^↓", t("keys.nextSystemMatch", "next System match")]]) },
     { title: t("keySheet.clipboard", "Clipboard"), keys: [["↵ / ^C / ^O", t("keys.pasteCopyOpen", "paste / copy / open")], ["^F", t("keys.type", "type")]] }
   ]
 }
 var CHEATSHEET = cheatsheet()
+
+// The sheet for the current settings ({ appCategories }), in the display
+// language (strings: see translator): without the category key while the
+// filter is off.
+function sheetFor(settings, strings) {
+  return cheatsheet(strings, !!settings && settings.appCategories === true)
+}
 
 // The sheet as one list of lines, for a look that sets it as a single
 // column: { title } starts a group, { key, does } is one of its keys.
@@ -41,7 +54,8 @@ function sheetLines(sheet) {
 // views (more room) take them all. The keys are the ones Menu.qml's key
 // handler answers. s: { tab, cheatOpen, altHeld, twoPane, matches (System
 // search matches to step through), pinned, canReorder, appsView, allAppsView,
-// hasRoots }. strings: see translator.
+// hasRoots, appCategories (the Apps category filter is on) }. strings: see
+// translator.
 function tabKeys(s, strings) {
   var t = translator(strings)
   if (s.cheatOpen) return [[t("keys.anyKey", "any key"), t("keys.close", "close"), true]]
@@ -54,7 +68,8 @@ function tabKeys(s, strings) {
     return [["↵", t("keys.open", "open"), true], ["shift ↵", t("keys.newWindow", "new window"), true],
             ["^P", s.pinned ? t("keys.unpin", "unpin") : t("keys.pin", "pin"), true],
             ["^G", s.appsView === "grid" ? t("keys.list", "list") : t("keys.grid", "grid"), true]]
-      .concat(s.canReorder ? [["^shift ←→", t("keys.moveThePin", "move the pin"), false]] : [],
+      .concat(s.appCategories ? [[CATEGORY_KEY, t("keys.category", "category"), true]] : [],
+              s.canReorder ? [["^shift ←→", t("keys.moveThePin", "move the pin"), false]] : [],
               [["del", t("keys.uninstall", "uninstall"), false], tab, all])
   if (s.tab === "clipboard")
     return [["↵", t("keys.paste", "paste"), true], ["^C", t("keys.copy", "copy"), true], ["^O", t("keys.open", "open"), true],
@@ -129,6 +144,7 @@ if (typeof module !== "undefined") {
   module.exports = {
     CHEATSHEET: CHEATSHEET,
     cheatsheet: cheatsheet,
+    sheetFor: sheetFor,
     rowForNumber: rowForNumber,
     closesSheet: closesSheet,
     sheetLines: sheetLines,

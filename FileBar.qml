@@ -7,7 +7,9 @@ import "Clipboard.js" as Clipboard
 // search roots (Ctrl+R) and the sort with its count (Ctrl+S, Ctrl+L). The
 // card draws it under the tabs; the full-screen looks draw it in their own
 // type and case, so every look shows which filter, scope and sort is on.
-// On the Clipboard tab it is the clipboard type filter (Ctrl+F) alone.
+// On the Clipboard tab it is the clipboard type filter (Ctrl+F) alone, and on
+// Apps, with state.json "appCategories" on, the category filter (Ctrl+F,
+// AppCategories.js) alone.
 Item {
   id: bar
   required property var menu
@@ -23,17 +25,25 @@ Item {
   readonly property var files: bar.menu.fileSearch
   readonly property var clip: bar.menu.clipboardSearch
   readonly property bool clipboard: bar.menu.clipboardBarShown
+  readonly property bool apps: bar.menu.appCategoryBarShown
 
-  visible: bar.menu.fileBarShown || bar.clipboard
+  visible: bar.menu.fileBarShown || bar.clipboard || bar.apps
   height: visible ? chips.implicitHeight + (scope.visible ? Style.space(6) + scope.implicitHeight : 0) : 0
 
   TabBar {
     id: chips
     anchors.left: parent.left
     width: parent.width - (sortLabel.visible ? sortLabel.implicitWidth + Style.space(12) : 0)
-    tabs: (bar.clipboard ? Clipboard.FILTERS : FileSearch.filtersFor(bar.menu.activeTab))
-      .map(function(f) { return { id: f.id, label: bar.menu.tr((bar.clipboard ? "clipboardFilters." : "fileFilters.") + f.id), icon: "" } })
-    activeTab: bar.clipboard ? bar.clip.filter.id : bar.files.fileFilterFor(bar.menu.activeTab).id
+    // Each chip's label in the display language, from its id; relabelled on a
+    // language switch with the rest of the card.
+    tabs: (bar.apps ? bar.menu.appCategoryChoices
+                    : bar.clipboard ? Clipboard.FILTERS : FileSearch.filtersFor(bar.menu.activeTab))
+      .map(function(f) {
+        var prefix = bar.apps ? "categories." : bar.clipboard ? "clipboardFilters." : "fileFilters."
+        return { id: f.id, label: bar.menu.tr(prefix + f.id), icon: "" }
+      })
+    activeTab: bar.apps ? bar.menu.appCategory
+      : bar.clipboard ? bar.clip.filter.id : bar.files.fileFilterFor(bar.menu.activeTab).id
     fontFamily: bar.menu.fontFamily
     foreground: bar.ink
     accent: Color.accent
@@ -43,7 +53,8 @@ Item {
     tabCase: bar.chipCase
     background: bar.menu.background
     onTabClicked: function(id) {
-      if (bar.clipboard) bar.clip.setFilter(id)
+      if (bar.apps) bar.menu.setAppCategory(id)
+      else if (bar.clipboard) bar.clip.setFilter(id)
       else bar.files.setFileFilter(id)
       bar.menu.refocus()
     }
@@ -53,7 +64,7 @@ Item {
   // Only there when a root is.
   TabBar {
     id: scope
-    visible: !bar.clipboard && bar.files.hasRoots
+    visible: !bar.clipboard && !bar.apps && bar.files.hasRoots
     anchors.left: parent.left
     anchors.top: chips.bottom
     anchors.topMargin: Style.space(6)
@@ -75,7 +86,7 @@ Item {
 
   Text {
     id: sortLabel
-    visible: !bar.clipboard
+    visible: !bar.clipboard && !bar.apps
     textFormat: Text.PlainText
     anchors.right: parent.right
     anchors.top: parent.top

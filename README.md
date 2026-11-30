@@ -49,7 +49,7 @@ Ctrl+? (Ctrl+Shift+/) lists every key, drawn in the current look's style.
 | Tab | Contents |
 | --- | --- |
 | **All** | Answers followed by Apps, System, Files and Folders sections, up to five results per section |
-| **Apps** | Installed applications, pinned ones in a strip on top; Ctrl+G switches between list and grid and saves the choice |
+| **Apps** | Installed applications, pinned ones in a strip on top; Ctrl+G switches between list and grid and saves the choice; with `appCategories` on, Ctrl+F filters by category |
 | **System** | Omarchy actions in two panes: categories on the left, their items on the right |
 | **Files** | File name search under your home directory, with type, sort and result-limit controls |
 | **Folders** | Folder search, including a separate System folders filter for configuration directories |
@@ -82,6 +82,21 @@ still first. The strip carries a pin
 marker in its corner, and a pinned app shows a small pin on its icon wherever
 it appears outside the strip. Pins are saved as `pinnedApps` in `state.json`.
 
+Apps can also be filtered by category. It is off by default; turn it on with
+`"appCategories": true` in `state.json` or Settings › Tabs › **App
+categories** in the bar popup. A row of chips under the tabs then offers All,
+Development, Graphics, Internet, Office, Media, Games, Education, Science,
+System, Utilities, Settings and Other, in that order and in every look, but
+only the groups that hold at least one app. Ctrl+F steps to the next group, a
+click picks one, and every open starts on All. Typing searches within the
+chosen group, in the list and in the grid; the pinned strip shows only under
+All. Apps are grouped by the freedesktop main categories in the `Categories=`
+line of their desktop entries (Network is Internet; AudioVideo, Audio and
+Video are Media; Game is Games; Utility is Utilities). An app that lists
+several is in each of their groups, and one that lists none of them is in
+Other. With the filter off the tab is unchanged and Ctrl+F does nothing
+there.
+
 Clipboard lists the clipboard history kept by Omarchy's own clipboard service
 (Omarchy 4.5 and later), newest first: text by its first line with its line
 and character count, images by when they were copied. Typing filters by the
@@ -92,6 +107,12 @@ domain, shown with its host), or Colors (a whole hex, `rgb()` or `hsl()`
 value, shown with a swatch); Text is whatever is none of the others. The
 filter starts at All Types on every open. Images show inline thumbnails; missing,
 unsafe or larger-than-16-MiB files stay listed with an icon and no actions.
+Omni never draws, opens, copies or pastes an image by the path in the
+history: each read checks the image files and keeps a private hard link to
+each one that passes in `~/.local/state/omarchy-menu-omni/clipboard-images/`
+(a copy when that folder is on another file system, at most 256 MiB per
+read), and uses only that. Links to images that have left the history are
+removed the next time the tab reads it.
 Enter pastes the selected item into the window that had focus, with
 Ctrl+Shift+V in a terminal (a window Hyprland tags `terminal`, or a known
 terminal class such as kitty, Alacritty, foot or Ghostty) and Shift+Insert
@@ -213,6 +234,7 @@ Settings are read on every open from
   "appsView": "grid",
   "allAppsView": "list",
   "pinnedApps": ["firefox", "org.gnome.Nautilus"],
+  "appCategories": false,
   "tabOrder": ["all", "apps", "system", "files", "folders"],
   "allSections": ["apps", "system", "files", "folders"],
   "disabledTabs": [],
@@ -238,6 +260,8 @@ selected app. Other sections stay rows, and All with nothing typed is unchanged.
 `pinnedApps` lists the desktop ids pinned in Apps (Ctrl+P), in strip order
 (default `[]`). Ids of apps that are not installed are kept but not shown;
 duplicates, anything that is not a desktop id and pins past 50 are dropped.
+`appCategories: true` turns on the category filter in Apps (Ctrl+F; default
+`false`, and anything but a boolean is `false`).
 `cursorStyle` sets the search cursor: `block` (default), `beam`, `underline`,
 `outline` or `none`; `cursorBlink: false` keeps it solid, and
 `cursorWhenEmpty: false` hides it until something is typed.
@@ -280,7 +304,8 @@ Add it to the bar with the bar's widget picker, or put
   - **Launcher**: cursor style, cursor blink, cursor in an empty field,
     answers without `/`. (Grid or list is Ctrl+G in Apps and in All.)
   - **Tabs**: the tab `Super+Space` opens on (**Open on**, `←` `→` cycles
-    First tab and each tab; `openTab`), switch each tab on or off, and change
+    First tab and each tab; `openTab`), the category filter in Apps (**App
+    categories**, `appCategories`), switch each tab on or off, and change
     their order.
   - **Search in All**: switch each result section on or off, and change their order. A section that is off leaves All only,
     its tab stays (`allSectionsOff` in `state.json`).
@@ -539,9 +564,9 @@ There is no custom installer, remote build or additional service. The plugin
 runs inside the existing shell with your user permissions. It reads menu
 configuration, installed applications, file names beneath your home directory
 and the search roots you added, and Omarchy's clipboard history while the
-Clipboard tab is shown; preferences, cached exchange rates and root
-indexes are written to the paths documented above. It never mounts or logs in
-to anything.
+Clipboard tab is shown; preferences, cached exchange rates, root indexes and
+the Clipboard tab's image links are written to the paths documented above.
+It never mounts or logs in to anything.
 Currency queries access the rate service, AI submission starts the chosen agent,
 and opening a URL or web search launches your browser. System actions retain the
 usual Omarchy behavior, including permission prompts where required.
@@ -639,7 +664,7 @@ automatically; after adding or renaming a file run `omarchy restart shell`.
 | `SettingsStore.qml` | Loads, validates and saves `state.json` and `style.json` |
 | `BarWidget.qml` | Bar button: left click shows the settings popup and System actions, right click opens the launcher |
 | `AiPanel.qml`, `ResultRow.qml`, `KeySheetPanel.qml`, `SystemCategoryItem.qml`, `AppGrid.qml`, `TabBar.qml`, `RunningBadge.qml` | Visual pieces of the card |
-| `MenuModel.js`, `Tabs.js`, `AllTiles.js`, `Pinned.js`, `FileSearch.js`, `Roots.js`, `Settings.js`, `Windows.js`, `Clipboard.js`, `KeySheet.js`, `Looks.js`, `Konstrukt.js`, `ai/*.js` | Pure logic, tested with Node |
+| `MenuModel.js`, `Tabs.js`, `AllTiles.js`, `Pinned.js`, `AppCategories.js`, `FileSearch.js`, `Roots.js`, `Settings.js`, `Windows.js`, `Clipboard.js`, `KeySheet.js`, `Looks.js`, `Konstrukt.js`, `ai/*.js` | Pure logic, tested with Node |
 | `Strings.js`, `i18n/*.json` | Translations: Omni's catalogs (`en.json` is the source) and the lookup that reads Omarchy's catalog first for the strings it shares |
 
 The controllers own no UI and reach the menu only through their `menu`
