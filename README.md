@@ -419,6 +419,25 @@ The terminal continuation uses your ordinary interactive permissions. Markdown
 images render as links, raw HTML is escaped, and only clicked HTTP(S) links open.
 The adapter implementation and tests are in `ai/` and `tests/ai_unit_test.js`.
 
+## Translations
+
+The launcher and its settings popup follow the language picked under
+**Setup > Language**, and switch with it while open, without a restart. Omni
+ships its own strings in English, Spanish, German, French, Brazilian
+Portuguese, Slovak and Czech (`i18n/<code>.json`). The few strings that say
+exactly what one of Omarchy's own says (such as "No matches for …", the
+clipboard's image rows, Apply and Uninstall) come from Omarchy's catalog, so
+they follow all of Omarchy's languages, as do the System rows. Anything not
+translated yet falls back to the base language (`pt-BR` to `pt`), then to
+English. Keys, commands, file paths, app and brand names stay as they are, and
+nothing an answer copies or pastes is translated: only its description.
+
+Translations are welcome. Copy `i18n/en.json` to `i18n/<code>.json`, using
+the language's code from Omarchy's `default/i18n/locales.json`, and translate
+the values. Keep each key, the `%1` placeholders and the key names (`Enter`,
+`Ctrl+R`, `Backspace`) as they are, and give each plural entry the categories
+your language uses. `node tests/i18n_test.js` checks a catalog.
+
 ## Installation and integration
 
 Requires **Omarchy Quattro** with its Quickshell plugin API.
@@ -621,6 +640,7 @@ automatically; after adding or renaming a file run `omarchy restart shell`.
 | `BarWidget.qml` | Bar button: left click shows the settings popup and System actions, right click opens the launcher |
 | `AiPanel.qml`, `ResultRow.qml`, `KeySheetPanel.qml`, `SystemCategoryItem.qml`, `AppGrid.qml`, `TabBar.qml`, `RunningBadge.qml` | Visual pieces of the card |
 | `MenuModel.js`, `Tabs.js`, `AllTiles.js`, `Pinned.js`, `FileSearch.js`, `Roots.js`, `Settings.js`, `Windows.js`, `Clipboard.js`, `KeySheet.js`, `Looks.js`, `Konstrukt.js`, `ai/*.js` | Pure logic, tested with Node |
+| `Strings.js`, `i18n/*.json` | Translations: Omni's catalogs (`en.json` is the source) and the lookup that reads Omarchy's catalog first for the strings it shares |
 
 The controllers own no UI and reach the menu only through their `menu`
 property.
@@ -628,6 +648,7 @@ property.
 ```bash
 node tests/menu_unit_test.js
 node tests/ai_unit_test.js
+node tests/i18n_test.js
 ```
 
 [Development and integration notes](docs/development.md) describe the inherited

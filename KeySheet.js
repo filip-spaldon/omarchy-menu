@@ -3,14 +3,25 @@
 // opens the row shown with that number. Pure data in, data out, so it runs
 // under node.
 
+// strings: what Menu.qml passes in to write the text in the display
+// language, t(key, english); the keys themselves are never translated.
+// Without it the English text stands, which is what the Node tests check.
+function translator(strings) {
+  return strings && typeof strings.t === "function" ? strings.t : function(key, english) { return english }
+}
+
 // Every key, for the "?" sheet: groups of [keys, what they do].
-var CHEATSHEET = [
-  { title: "Anywhere", keys: [["↑ ↓", "move"], ["↵", "open"], ["alt 1…9", "open that row"], ["⇥ / shift ⇥", "next / previous tab"], ["^1…9", "tab by position (hold ^ to see)"], ["esc", "clear, then close"], ["ai …", "ask the AI"], ["/", "commands"], ["alt L / alt shift L", "next / previous look"], ["^?", "this sheet"]] },
-  { title: "Where the card sits", keys: [["alt ← → ↑ ↓", "move it"], ["alt shift ← → ↑ ↓", "nudge it"], ["alt 0", "back to the default"]] },
-  { title: "Files and folders", keys: [["alt ↵", "open the folder"], ["^C", "copy the path"], ["^T", "terminal there"], ["^F / ^S / ^L", "type / sort / limit"], ["^R", "where (search roots)"]] },
-  { title: "Apps and System", keys: [["shift ↵", "new window"], ["^P", "pin or unpin"], ["^shift ← →", "move a pin"], ["^G", "list or grid"], ["del", "uninstall"], ["→ / ←", "into / out of a menu"], ["^↑ ^↓", "next System match"]] },
-  { title: "Clipboard", keys: [["↵ / ^C / ^O", "paste / copy / open"], ["^F", "type"]] }
-]
+function cheatsheet(strings) {
+  var t = translator(strings)
+  return [
+    { title: t("keySheet.anywhere", "Anywhere"), keys: [["↑ ↓", t("keys.move", "move")], ["↵", t("keys.open", "open")], ["alt 1…9", t("keys.openRow", "open that row")], ["⇥ / shift ⇥", t("keys.nextPreviousTab", "next / previous tab")], ["^1…9", t("keys.tabByPosition", "tab by position (hold ^ to see)")], ["esc", t("keys.clearThenClose", "clear, then close")], ["ai …", t("keys.askTheAi", "ask the AI")], ["/", t("keys.commands", "commands")], ["alt L / alt shift L", t("keys.nextPreviousLook", "next / previous look")], ["^?", t("keys.thisSheet", "this sheet")]] },
+    { title: t("keySheet.cardPosition", "Where the card sits"), keys: [["alt ← → ↑ ↓", t("keys.moveIt", "move it")], ["alt shift ← → ↑ ↓", t("keys.nudgeIt", "nudge it")], ["alt 0", t("keys.backToDefault", "back to the default")]] },
+    { title: t("keySheet.filesFolders", "Files and folders"), keys: [["alt ↵", t("keys.openTheFolder", "open the folder")], ["^C", t("keys.copyThePath", "copy the path")], ["^T", t("keys.terminalThere", "terminal there")], ["^F / ^S / ^L", t("keys.typeSortLimit", "type / sort / limit")], ["^R", t("keys.whereRoots", "where (search roots)")]] },
+    { title: t("keySheet.appsSystem", "Apps and System"), keys: [["shift ↵", t("keys.newWindow", "new window")], ["^P", t("keys.pinOrUnpin", "pin or unpin")], ["^shift ← →", t("keys.moveAPin", "move a pin")], ["^G", t("keys.listOrGrid", "list or grid")], ["del", t("keys.uninstall", "uninstall")], ["→ / ←", t("keys.intoOutOfMenu", "into / out of a menu")], ["^↑ ^↓", t("keys.nextSystemMatch", "next System match")]] },
+    { title: t("keySheet.clipboard", "Clipboard"), keys: [["↵ / ^C / ^O", t("keys.pasteCopyOpen", "paste / copy / open")], ["^F", t("keys.type", "type")]] }
+  ]
+}
+var CHEATSHEET = cheatsheet()
 
 // The sheet as one list of lines, for a look that sets it as a single
 // column: { title } starts a group, { key, does } is one of its keys.
@@ -30,31 +41,38 @@ function sheetLines(sheet) {
 // views (more room) take them all. The keys are the ones Menu.qml's key
 // handler answers. s: { tab, cheatOpen, altHeld, twoPane, matches (System
 // search matches to step through), pinned, canReorder, appsView, allAppsView,
-// hasRoots }.
-function tabKeys(s) {
-  if (s.cheatOpen) return [["any key", "close", true]]
+// hasRoots }. strings: see translator.
+function tabKeys(s, strings) {
+  var t = translator(strings)
+  if (s.cheatOpen) return [[t("keys.anyKey", "any key"), t("keys.close", "close"), true]]
   if (s.altHeld)
-    return [["alt 1–9", "open that row", true], ["alt ←→↑↓", "move the card", true], ["alt 0", "reset", true],
-            ["alt L", "next look", false]]
-  var all = ["^?", "all keys", true]
-  var tab = ["⇥", "next tab", false]
+    return [["alt 1–9", t("keys.openRow", "open that row"), true], ["alt ←→↑↓", t("keys.moveTheCard", "move the card"), true],
+            ["alt 0", t("keys.reset", "reset"), true], ["alt L", t("keys.nextLook", "next look"), false]]
+  var all = ["^?", t("keys.allKeys", "all keys"), true]
+  var tab = ["⇥", t("keys.nextTab", "next tab"), false]
   if (s.tab === "apps")
-    return [["↵", "open", true], ["shift ↵", "new window", true], ["^P", s.pinned ? "unpin" : "pin", true],
-            ["^G", s.appsView === "grid" ? "list" : "grid", true]]
-      .concat(s.canReorder ? [["^shift ←→", "move the pin", false]] : [], [["del", "uninstall", false], tab, all])
+    return [["↵", t("keys.open", "open"), true], ["shift ↵", t("keys.newWindow", "new window"), true],
+            ["^P", s.pinned ? t("keys.unpin", "unpin") : t("keys.pin", "pin"), true],
+            ["^G", s.appsView === "grid" ? t("keys.list", "list") : t("keys.grid", "grid"), true]]
+      .concat(s.canReorder ? [["^shift ←→", t("keys.moveThePin", "move the pin"), false]] : [],
+              [["del", t("keys.uninstall", "uninstall"), false], tab, all])
   if (s.tab === "clipboard")
-    return [["↵", "paste", true], ["^C", "copy", true], ["^O", "open", true], ["^F", "type", true], tab, all]
-  if (s.tab === "windows") return [["↵", "go to", true], ["⇥", "next tab", true], all]
+    return [["↵", t("keys.paste", "paste"), true], ["^C", t("keys.copy", "copy"), true], ["^O", t("keys.open", "open"), true],
+            ["^F", t("keys.type", "type"), true], tab, all]
+  if (s.tab === "windows") return [["↵", t("keys.goTo", "go to"), true], ["⇥", t("keys.nextTab", "next tab"), true], all]
   if (s.tab === "files" || s.tab === "folders")
-    return [["↵", "open", true], ["alt ↵", "folder", false], ["^C", "path", false], ["^T", "terminal", false],
-            ["^F", "type", true]].concat(s.hasRoots ? [["^R", "where", true]] : [],
-                                         [["^S", "sort", true], ["^L", "limit", true], tab, all])
+    return [["↵", t("keys.open", "open"), true], ["alt ↵", t("keys.folder", "folder"), false], ["^C", t("keys.path", "path"), false],
+            ["^T", t("keys.terminal", "terminal"), false],
+            ["^F", t("keys.type", "type"), true]].concat(s.hasRoots ? [["^R", t("keys.where", "where"), true]] : [],
+                                         [["^S", t("keys.sort", "sort"), true], ["^L", t("keys.limit", "limit"), true], tab, all])
   if (s.tab === "system" && s.twoPane)
-    return [["↑↓", "browse", true], ["→", "open", true], ["←", "back", true]]
-      .concat(s.matches ? [["^↑↓", "next match", true]] : [], [tab, all])
-  if (s.tab === "system") return [["↵", "open", true], ["←", "back", false], ["⇥", "next tab", true], all]
-  return [["↑↓", "move", true], ["↵", "open", true], ["⇥", "next tab", true],
-          ["^G", "apps " + (s.allAppsView === "grid" ? "list" : "grid"), false], ["ai", "ask", true], all]
+    return [["↑↓", t("keys.browse", "browse"), true], ["→", t("keys.open", "open"), true], ["←", t("keys.back", "back"), true]]
+      .concat(s.matches ? [["^↑↓", t("keys.nextMatch", "next match"), true]] : [], [tab, all])
+  if (s.tab === "system")
+    return [["↵", t("keys.open", "open"), true], ["←", t("keys.back", "back"), false], ["⇥", t("keys.nextTab", "next tab"), true], all]
+  return [["↑↓", t("keys.move", "move"), true], ["↵", t("keys.open", "open"), true], ["⇥", t("keys.nextTab", "next tab"), true],
+          ["^G", s.allAppsView === "grid" ? t("keys.appsList", "apps list") : t("keys.appsGrid", "apps grid"), false],
+          ["ai", t("keys.ask", "ask"), true], all]
 }
 
 // The keycaps: the core keys, as [key, what it does].
@@ -64,13 +82,14 @@ function coreKeys(keys) {
 
 // A text footer: "↵ open   ^C copy   …   esc close". full takes every key
 // rather than the core ones; jump adds Alt+1…9 after Enter, for a
-// look whose rows are always numbered.
-function footerText(keys, full, jump) {
+// look whose rows are always numbered. strings: see translator.
+function footerText(keys, full, jump, strings) {
+  var t = translator(strings)
   var shown = keys.filter(function(k) { return full || k[2] })
   var parts = shown.map(function(k) { return k[0] + " " + k[1] })
   var enter = shown.findIndex(function(k) { return k[0] === "↵" })
-  if (jump && enter >= 0) parts.splice(enter + 1, 0, "alt 1–9 jump")
-  if (shown.length !== 1 || shown[0][0] !== "any key") parts.push("esc close")
+  if (jump && enter >= 0) parts.splice(enter + 1, 0, "alt 1–9 " + t("keys.jump", "jump"))
+  if (shown.length !== 1 || shown[0][0] !== t("keys.anyKey", "any key")) parts.push("esc " + t("keys.close", "close"))
   return parts.join("   ")
 }
 
@@ -109,6 +128,7 @@ function closesSheet(key) {
 if (typeof module !== "undefined") {
   module.exports = {
     CHEATSHEET: CHEATSHEET,
+    cheatsheet: cheatsheet,
     rowForNumber: rowForNumber,
     closesSheet: closesSheet,
     sheetLines: sheetLines,

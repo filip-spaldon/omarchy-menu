@@ -240,6 +240,27 @@ function isSwatch(value) {
   return typeof value === "string" && /^#[0-9a-f]{8}$/.test(value)
 }
 
+// ------------------------------------------------------------- strings ----
+
+// strings: what Menu.qml passes in to write the text in the display
+// language, { t(key, english), tn(key, count, forms), number(value),
+// monthShort(index) }. Without it the English text and plain digits stand,
+// which is what the Node tests check.
+const ENGLISH = {
+  t: (key, english) => english,
+  tn: (key, count, forms) => (count === 1 ? forms.one : forms.other),
+  number: value => String(value)
+}
+
+function textFor(strings) {
+  return strings && typeof strings.t === "function" ? strings : ENGLISH
+}
+
+// One plural entry filled with its count.
+function counted(text, key, count, forms) {
+  return text.tn(key, count, forms).replace("%1", () => text.number(count))
+}
+
 // ------------------------------------------------------------- filters ----
 
 // The type filter, as in omacast: Text holds only what is none of the others.
@@ -273,11 +294,11 @@ function matchesFilter(entry, filterId) {
 
 // What the list says when the history has nothing of the filter's type; ""
 // when it does, or for All.
-function emptyFilterText(entries, filterId) {
+function emptyFilterText(entries, filterId, strings) {
   const filter = FILTERS[filterIndex(filterId)]
   if (!filter || !filter.kind) return ""
   if ((entries || []).some(entry => entryKind(entry) === filter.kind)) return ""
-  return "No " + filter.noun + " in clipboard history"
+  return textFor(strings).t("clipboard.none." + filter.id, "No " + filter.noun + " in clipboard history")
 }
 
 // One raw history value to { index, type, ... }, or null for anything not a
@@ -357,16 +378,16 @@ function textLabel(text) {
   return line.length > LABEL_LENGTH ? line.slice(0, LABEL_LENGTH - 1) + "…" : line
 }
 
-function plural(count, one, other) {
-  return count + " " + (count === 1 ? one : other)
-}
-
-function textDetail(entry) {
-  const counts = plural(entry.lineCount, "line", "lines") + " · " + plural(entry.text.length, "char", "chars")
-  if (entry.kind === "file") return plural(entry.fileCount, "file", "files")
-  if (entry.kind === "link") return entry.host ? "Link · " + entry.host : "Link"
-  if (entry.kind === "color") return "Color"
-  return counts
+function textDetail(entry, strings) {
+  const text = textFor(strings)
+  if (entry.kind === "file") return counted(text, "clipboard.files", entry.fileCount, { one: "%1 file", other: "%1 files" })
+  if (entry.kind === "link") {
+    const link = text.t("clipboard.link", "Link")
+    return entry.host ? link + " · " + entry.host : link
+  }
+  if (entry.kind === "color") return text.t("clipboard.color", "Color")
+  return counted(text, "clipboard.lines", entry.lineCount, { one: "%1 line", other: "%1 lines" }) + " · "
+    + counted(text, "clipboard.chars", entry.text.length, { one: "%1 char", other: "%1 chars" })
 }
 
 function textIcon(entry) {
@@ -379,22 +400,25 @@ function textIcon(entry) {
 // When a copy was made, from its file's mtime (seconds): relative while
 // recent ("5 min ago"), the date and time after a week ("26 Nov 2026 15:42").
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-function ageText(seconds, nowMs) {
+function ageText(seconds, nowMs, strings) {
   if (typeof seconds !== "number" || !isFinite(seconds) || seconds <= 0) return ""
+  const text = textFor(strings)
   const now = typeof nowMs === "number" ? nowMs : Date.now()
   const age = Math.max(0, Math.floor(now / 1000 - seconds))
-  if (age < 60) return "just now"
-  if (age < 3600) return Math.floor(age / 60) + " min ago"
-  if (age < 86400) return Math.floor(age / 3600) + " h ago"
-  if (age < 7 * 86400) return Math.floor(age / 86400) + " d ago"
+  const ago = (key, english, n) => text.t(key, english).replace("%1", () => text.number(n))
+  if (age < 60) return text.t("time.justNow", "just now")
+  if (age < 3600) return ago("time.minutesAgo", "%1 min ago", Math.floor(age / 60))
+  if (age < 86400) return ago("time.hoursAgo", "%1 h ago", Math.floor(age / 3600))
+  if (age < 7 * 86400) return ago("time.daysAgo", "%1 d ago", Math.floor(age / 86400))
   const d = new Date(seconds * 1000)
   const pad = n => (n < 10 ? "0" : "") + n
-  return d.getDate() + " " + MONTHS[d.getMonth()] + " " + d.getFullYear() + " " + pad(d.getHours()) + ":" + pad(d.getMinutes())
+  const month = typeof text.monthShort === "function" ? text.monthShort(d.getMonth()) : MONTHS[d.getMonth()]
+  return d.getDate() + " " + month + " " + d.getFullYear() + " " + pad(d.getHours()) + ":" + pad(d.getMinutes())
 }
 
-function imageDetail(entry, times, nowMs) {
-  const parts = ["Image", entry.mime]
-  const when = times ? ageText(times[entry.path], nowMs) : ""
+function imageDetail(entry, times, nowMs, strings) {
+  const parts = [textFor(strings).t("clipboard.image", "Image"), entry.mime]
+  const when = times ? ageText(times[entry.path], nowMs, strings) : ""
   if (when) parts.push(when)
   else if (entry.capturedAt) parts.push(entry.capturedAt)
   return parts.join(" · ")
@@ -477,7 +501,7 @@ function imageSource(path) {
 // controller looks the entry up again when it is acted on.
 // `previewable` (previewablePaths) decides which images get a thumbnail:
 // `imagePath` is their file, "" on every other row.
-function toClipboardRow(entry, previewable, times, nowMs) {
+function toClipboardRow(entry, previewable, times, nowMs, strings) {
   const isImage = entry.type === "image"
   const imageReady = isImage && previewable && previewable[entry.path] === true
   return {
@@ -488,9 +512,10 @@ function toClipboardRow(entry, previewable, times, nowMs) {
     iconFont: "",
     appIcon: "",
     appId: "",
-    label: isImage ? (entry.capturedAt ? "Image from " + entry.capturedAt : "Image") : textLabel(entry.text),
+    label: isImage ? (entry.capturedAt ? textFor(strings).t("clipboard.imageFrom", "Image from %1").replace("%1", () => entry.capturedAt)
+      : textFor(strings).t("clipboard.image", "Image")) : textLabel(entry.text),
     target: String(entry.index),
-    detail: isImage ? imageDetail(entry, times, nowMs) : textDetail(entry),
+    detail: isImage ? imageDetail(entry, times, nowMs, strings) : textDetail(entry, strings),
     path: "",
     imagePath: imageReady ? entry.path : "",
     // A colour entry's swatch, Qt "#AARRGGBB" from colorSwatch; "" otherwise.
@@ -505,10 +530,10 @@ function toClipboardRow(entry, previewable, times, nowMs) {
 }
 
 // `filterId` is a FILTERS id; anything else (or none) shows every type.
-function clipboardRows(entries, query, previewable, filterId, times) {
+function clipboardRows(entries, query, previewable, filterId, times, strings) {
   const nowMs = Date.now()
   return (entries || []).filter(entry => matchesFilter(entry, filterId) && matches(entry, query))
-    .map(entry => toClipboardRow(entry, previewable, times, nowMs))
+    .map(entry => toClipboardRow(entry, previewable, times, nowMs, strings))
 }
 
 function entryAt(entries, index) {

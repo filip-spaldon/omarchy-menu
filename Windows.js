@@ -104,18 +104,33 @@ function isOnScratchpad(openWindow) {
   return name === "" || name === SCRATCHPAD_NAME
 }
 
+// strings: what Menu.qml passes in to write the text in the display
+// language, { t(key, english), tn(key, count, forms), number(value) }.
+// Without it the English text stands, which is what the Node tests check.
+const ENGLISH = {
+  t: (key, english) => english,
+  tn: (key, count, forms) => (count === 1 ? forms.one : forms.other),
+  number: value => String(value)
+}
+
+function textFor(strings) {
+  return strings && typeof strings.t === "function" ? strings : ENGLISH
+}
+
 // What a workspace is called in full: "2", "Scratchpad", "music (special)".
-function workspaceLabel(openWindow) {
+// The scratchpad and other workspaces are names, kept as they are.
+function workspaceLabel(openWindow, strings) {
   if (isOnScratchpad(openWindow)) return "Scratchpad"
-  if (openWindow.isSpecialWorkspace) return `${specialWorkspaceName(openWindow)} (special)`
+  if (openWindow.isSpecialWorkspace)
+    return textFor(strings).t("windows.special", "%1 (special)").replace("%1", () => specialWorkspaceName(openWindow))
   return openWindow.workspaceName || String(openWindow.workspaceId)
 }
 
 // The short form for a row's right-hand column: "ws 2", "scratch", "music".
-function workspaceTrail(openWindow) {
+function workspaceTrail(openWindow, strings) {
   if (isOnScratchpad(openWindow)) return "scratch"
   if (openWindow.isSpecialWorkspace) return specialWorkspaceName(openWindow)
-  return `ws ${openWindow.workspaceName || openWindow.workspaceId}`
+  return textFor(strings).t("windows.workspace", "ws %1").replace("%1", () => String(openWindow.workspaceName || openWindow.workspaceId))
 }
 
 // ------------------------------------------------------------ sorting ----
@@ -143,8 +158,9 @@ function compareByWorkspaceThenRecency(a, b) {
 // ----------------------------------------------------------- matching ----
 
 // Every word of the query has to appear somewhere in the title, the app
-// name, the class or the workspace. See MatchRank for the order.
-function matchRank(openWindow, appName, query) {
+// name, the class or the workspace (as written in English and as shown).
+// See MatchRank for the order.
+function matchRank(openWindow, appName, query, strings) {
   const needle = String(query || "").trim().toLowerCase()
   if (!needle) return MatchRank.PREFIX
 
@@ -155,7 +171,9 @@ function matchRank(openWindow, appName, query) {
     name,
     openWindow.windowClass.toLowerCase(),
     workspaceLabel(openWindow).toLowerCase(),
-    workspaceTrail(openWindow).toLowerCase()
+    workspaceTrail(openWindow).toLowerCase(),
+    strings ? workspaceLabel(openWindow, strings).toLowerCase() : "",
+    strings ? workspaceTrail(openWindow, strings).toLowerCase() : ""
   ].join(" ")
 
   const everyWordFound = needle.split(/\s+/).every(word => searchable.includes(word))
@@ -170,17 +188,17 @@ function matchRank(openWindow, appName, query) {
 // "Zen Browser · floating". The workspace has its own column; only a special
 // workspace other than the scratchpad is also named here, because the
 // column has room for its short name alone.
-function windowDetail(openWindow, appName) {
+function windowDetail(openWindow, appName, strings) {
   const parts = [appName]
-  if (openWindow.isSpecialWorkspace && !isOnScratchpad(openWindow)) parts.push(workspaceLabel(openWindow))
-  if (openWindow.isFloating) parts.push("floating")
+  if (openWindow.isSpecialWorkspace && !isOnScratchpad(openWindow)) parts.push(workspaceLabel(openWindow, strings))
+  if (openWindow.isFloating) parts.push(textFor(strings).t("windows.floating", "floating"))
   return parts.join(" · ")
 }
 
 // The menu's row shape (queryRow in Menu.qml). Every field is set on every
 // row: a QML ListModel fixes its roles on the first row appended, and a row
 // missing one silently loses it.
-function toWindowRow(match) {
+function toWindowRow(match, strings) {
   const openWindow = match.openWindow
   const appIcon = match.app && match.app.icon ? String(match.app.icon) : ""
   return {
@@ -191,9 +209,9 @@ function toWindowRow(match) {
     iconFont: "",
     appIcon: appIcon,
     appId: openWindow.windowClass,
-    label: openWindow.title || match.appName || "(untitled)",
+    label: openWindow.title || match.appName || textFor(strings).t("windows.untitled", "(untitled)"),
     target: openWindow.address,
-    detail: windowDetail(openWindow, match.appName),
+    detail: windowDetail(openWindow, match.appName, strings),
     path: "",
     imagePath: "",
     swatch: "",
@@ -202,26 +220,26 @@ function toWindowRow(match) {
     provider: "",
     score: match.rank,
     section: "",
-    trailText: workspaceTrail(openWindow)
+    trailText: workspaceTrail(openWindow, strings)
   }
 }
 
 // appForClass(windowClass) -> { id, name, icon } of the matching desktop
 // entry, or null. Without one, a web app is named by its host and anything
-// else by its class.
-function windowRows(openWindows, query, appForClass) {
+// else by its class. strings: see textFor.
+function windowRows(openWindows, query, appForClass, strings) {
   const hasQuery = String(query || "").trim() !== ""
   const matches = (openWindows || []).map(openWindow => {
     const app = (appForClass && appForClass(openWindow.windowClass)) || null
     const appName = app && app.name
       ? String(app.name)
       : webappHost(openWindow.windowClass) || openWindow.windowClass
-    return { openWindow: openWindow, app: app, appName: appName, rank: matchRank(openWindow, appName, query) }
+    return { openWindow: openWindow, app: app, appName: appName, rank: matchRank(openWindow, appName, query, strings) }
   })
   return matches
     .filter(match => match.rank !== MatchRank.NO_MATCH)
     .sort((a, b) => (hasQuery ? a.rank - b.rank : 0) || compareByWorkspaceThenRecency(a.openWindow, b.openWindow))
-    .map(toWindowRow)
+    .map(match => toWindowRow(match, strings))
 }
 
 // ----------------------------------------------------------- web apps ----
@@ -281,9 +299,11 @@ function windowsByAppId(openWindows, appIdForClass) {
 }
 
 // The right-hand text of a running application's row.
-function runningLabel(windowCount) {
+function runningLabel(windowCount, strings) {
   if (!(windowCount > 0)) return ""
-  return windowCount === 1 ? "running" : `${windowCount} windows`
+  const text = textFor(strings)
+  return windowCount === 1 ? text.t("windows.running", "running")
+    : text.tn("windows.count", windowCount, { one: "%1 window", other: "%1 windows" }).replace("%1", () => text.number(windowCount))
 }
 
 // ----------------------------------------------------------- focusing ----

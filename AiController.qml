@@ -318,38 +318,44 @@ Item {
   }
 
   function aiChipText() {
+    var t = ai.menu.tr
     var s = ai.aiSession
-    if (!s) return "AI"
-    var parts = ["AI", s.agentLabel]
+    if (!s) return t("ai.label")
+    var parts = [t("ai.label"), s.agentLabel]
     if (s.modelLabel) parts.push(s.modelLabel)
-    if (s.effortLabel) parts.push(s.effortLabel + " effort")
+    if (s.effortLabel) parts.push(t("ai.effort").arg(s.effortLabel))
     var text = parts.join(" · ")
-    if (ai.aiBinaryMissing && s.supported !== false) text += " · not installed"
-    else if (s.state === "starting") text += " · starting…"
-    else if (s.state === "running") text += (s.activity === "searching" ? " · searching…" : " · thinking…")
-    else if (s.state === "draining") text += " · finishing…"
-    else if (s.state === "handoff") text += " · opening terminal…"
-    else if (s.state === "error") text += " · error"
+    if (ai.aiBinaryMissing && s.supported !== false) text += " · " + t("ai.notInstalled")
+    else if (s.state === "starting") text += " · " + t("ai.starting")
+    else if (s.state === "running") text += " · " + (s.activity === "searching" ? t("ai.searching") : t("ai.thinking"))
+    else if (s.state === "draining") text += " · " + t("ai.finishing")
+    else if (s.state === "handoff") text += " · " + t("ai.openingTerminalStatus")
+    else if (s.state === "error") text += " · " + t("ai.error")
     return text
   }
 
+  // Each key stays as it is written; only what it does is translated.
   function aiFooterText() {
+    var t = ai.menu.tr
     var s = ai.aiSession
     var state = s ? s.state : "idle"
+    var close = " · Esc " + t("keys.close")
     var hint
     if (state === "ready") {
-      if (ai.aiCanReask()) hint = "Enter ask new question · Esc close"
-      else hint = (s && s.canHandoff) ? "↵ continue in terminal · Ctrl+C copy · Esc close" : "Ctrl+C copy · Esc close"
+      if (ai.aiCanReask()) hint = "Enter " + t("keys.askNewQuestion") + close
+      else hint = (s && s.canHandoff) ? "↵ " + t("keys.continueInTerminal") + " · Ctrl+C " + t("keys.copy") + close
+                                      : "Ctrl+C " + t("keys.copy") + close
     } else if (state === "handoff") {
-      hint = "Opening terminal…"
+      hint = t("ai.openingTerminal")
     } else if (state === "error") {
-      hint = "Enter retry · Esc close"
+      hint = "Enter " + t("keys.retry") + close
     } else if (state === "starting" || state === "running" || state === "draining") {
-      hint = "Esc cancel"
+      hint = "Esc " + t("keys.cancel")
     } else if (ai.aiBinaryMissing) {
-      hint = "Agent CLI not found on PATH · Esc close"
+      hint = t("ai.cliNotFound") + close
     } else {
-      hint = ai.aiAgents.length > 1 ? "Enter ask · Tab switch agent · Esc close" : "Enter ask · Esc close"
+      hint = ai.aiAgents.length > 1 ? "Enter " + t("keys.ask") + " · Tab " + t("keys.switchAgent") + close
+                                    : "Enter " + t("keys.ask") + close
     }
     if (ai.aiHandoffError) hint += "\n" + ai.aiHandoffError
     return hint
@@ -490,12 +496,12 @@ Item {
       console.warn("[omarchy-menu-omni/ai] terminal handoff failed (exit " + exitCode + "): " + (aiHandoffStderr.text || "(no stderr)"))
       if (superseded) return
       if (!alreadyHandled) {
-        ai.aiHandoffError = "Could not open a terminal — try again or check your default terminal setup"
+        ai.aiHandoffError = ai.menu.tr("ai.terminalFailed")
         var snap = AiBackend.cancelHandoff()
         if (snap) ai.aiSession = snap
       } else if (aiHandoffProcess.resumeArgv) {
         Quickshell.execDetached(["notify-send", "Menu AI",
-          "Terminal failed to open — resume manually: " + aiHandoffProcess.resumeArgv.join(" ")])
+          ai.menu.tr("ai.resumeManually").arg(aiHandoffProcess.resumeArgv.join(" "))])
       }
     }
   }

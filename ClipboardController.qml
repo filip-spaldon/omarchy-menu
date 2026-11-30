@@ -112,7 +112,7 @@ Item {
   }
 
   function rows(query) {
-    return clip.status === "ready" ? Clipboard.clipboardRows(clip.entries, query, clip.previewable, clip.filter.id, clip.imageTimes) : []
+    return clip.status === "ready" ? Clipboard.clipboardRows(clip.entries, query, clip.previewable, clip.filter.id, clip.imageTimes, clip.menu.strings) : []
   }
 
   function cycleFilter() {
@@ -135,11 +135,11 @@ Item {
 
   // What the empty list says when there is nothing to show.
   function emptyText() {
-    if (clip.status === "idle" || clip.status === "loading") return "Reading clipboard history…"
-    if (clip.status === "missing") return "No clipboard history: it comes from Omarchy's clipboard service (Omarchy 4.5+), which is off or has not saved anything yet"
-    if (clip.status === "error") return "Could not read Omarchy's clipboard history"
-    if (clip.entries.length === 0) return "Clipboard history is empty"
-    return Clipboard.emptyFilterText(clip.entries, clip.filter.id)
+    if (clip.status === "idle" || clip.status === "loading") return clip.menu.tr("clipboard.reading")
+    if (clip.status === "missing") return clip.menu.tr("clipboard.missing")
+    if (clip.status === "error") return clip.menu.tr("clipboard.readError")
+    if (clip.entries.length === 0) return clip.menu.tr("clipboard.empty")
+    return Clipboard.emptyFilterText(clip.entries, clip.filter.id, clip.menu.strings)
   }
 
   // Closes the menu first, so the paste lands in the window that had focus.

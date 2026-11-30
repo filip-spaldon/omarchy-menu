@@ -16,6 +16,7 @@ import "Pinned.js" as Pinned
 import "FileSearch.js" as FileSearch
 import "Clipboard.js" as Clipboard
 import "SystemShortcuts.js" as SystemShortcuts
+import "Strings.js" as Strings
 import "ai/AiBackend.js" as AiBackend
 
 Item {
@@ -81,14 +82,31 @@ Item {
   // path doesn't have to shell out to bash + jq on every open.
   property string defaultMenuPath: omarchyPath + "/default/omarchy/omarchy-menu.jsonc"
   property string userMenuPath: Quickshell.env("HOME") + "/.config/omarchy/extensions/omarchy-menu.jsonc"
-  // Display language for the shipped rows. The code lives in
-  // ~/.config/omarchy/language (omarchy-language owns it); a missing file
-  // means English. The catalog at default/i18n/<code>/menu.json is applied
-  // to the default items before the user extension merges on top, so a
-  // user's own rows and retitles always win.
-  property string language: "en"
+  // Display language for the shipped rows: the one Commons.I18n follows
+  // (~/.config/omarchy/language, which omarchy-language owns; a missing file
+  // means English), so they switch together with every other string. The
+  // catalog at default/i18n/<code>/menu.json is applied to the default items
+  // before the user extension merges on top, so a user's own rows and
+  // retitles always win.
+  readonly property string language: Commons.I18n.language
   property var menuCatalog: ({})
-  readonly property string languagePath: Quickshell.env("OMARCHY_LANGUAGE_FILE") || ((Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/omarchy/language")
+  // Omni's own strings: i18n/<code>.json, under the same language. tr and
+  // trn read a key (Strings.js: Omarchy's catalog first for the strings it
+  // shares, then Omni's); `strings` hands them to the JS models, which write
+  // their rows' text with t(key, english), tn(key, count, forms),
+  // number(value) and monthShort(index).
+  Commons.Translations { id: omniCatalog; directory: Qt.resolvedUrl("i18n") }
+  function tr(key, english) { return Strings.translate(key, english, Commons.I18n.t, omniCatalog.t) }
+  function trn(key, count, english) { return Strings.translatePlural(key, count, english, Commons.I18n.tn, omniCatalog.tn) }
+  // %1, %2, ... filled in one pass, unlike chained .arg(): a value that
+  // itself holds "%1" (a query, a file name) is never filled again.
+  function trArgs(key, args) { return Strings.fill(root.tr(key), args) }
+  readonly property var strings: ({
+    t: root.tr, tn: root.trn, number: Commons.I18n.formatNumber,
+    monthShort: function(index) { return Qt.locale(Commons.I18n.formatLocale).monthName(index, Locale.ShortFormat) }
+  })
+  // Bumped when either catalog changes, so memoized rows are written again.
+  property int stringsRevision: 0
   property var defaultMenuItems: []
   property var userMenuItems: []
   // The bytes each source last yielded. Compared before anything is rebuilt so
@@ -403,6 +421,7 @@ Item {
     }
   }
   readonly property var orderedTabs: Tabs.visibleTabs(root.tabOrder, root.disabledTabs, root.activeTab)
+    .map(function(tab) { return { id: tab.id, label: root.tr("tabs." + tab.id), icon: tab.icon } })
 
   function tabEnabled(id) {
     return root.disabledTabs.indexOf(id) < 0
@@ -549,7 +568,7 @@ Item {
     launcherMoveEnd.restart()
     root.launcherPosition = next
     root.launcherPositionMoved = true
-    root.positionHint = Settings.positionLabel(next) + " · Alt+0 resets"
+    root.positionHint = Settings.positionLabel(next, root.strings) + " · " + root.tr("position.resetHint")
     positionHintEnd.restart()
     return true
   }
@@ -844,7 +863,7 @@ Item {
       appsView: root.appsView,
       allAppsView: root.allAppsView,
       hasRoots: fileCtl.hasRoots
-    })
+    }, root.strings)
   }
 
   // The footer: [key, what it does] pairs, drawn as keycaps: the tab's core
@@ -871,10 +890,10 @@ Item {
   // What an empty result list says instead ("No matches for …"), or "" while
   // there are rows. The card and the full-screen views draw the same words.
   readonly property string emptyText: displayModel.count > 0 || root.mode === "input" || aiCtl.isAiMode || root.systemTwoPane ? ""
-    : root.commandMode ? "No answer for “" + root.answerQuery + "” · Backspace to / for examples"
-    : fileCtl.fileSearching ? "Searching…"
+    : root.commandMode ? root.tr("empty.noAnswer").arg(root.answerQuery)
+    : fileCtl.fileSearching ? root.tr("empty.searching")
     : root.activeTab === "clipboard" && root.tabsActive && clipboardCtl.emptyText() ? clipboardCtl.emptyText()
-    : (root.filterText ? "No matches for “" + root.filterText + "”" : "Nothing here yet")
+    : (root.filterText ? root.tr("common.noMatchesFor").arg(root.filterText) : root.tr("menu.nothingHere"))
   function refocus() { Qt.callLater(function() { keyCatcher.forceActiveFocus() }) }
 
   // "+4 in Files ⇥": what All's five-row cap left out of a section, and the
@@ -882,7 +901,8 @@ Item {
   function sectionMore(section) {
     var total = Tabs.headerTotal(section)
     var hidden = total - Math.min(total, root.allSectionLimit)
-    return hidden > 0 && root.activeTab === "all" ? "+" + hidden + " in " + Tabs.headerTitle(section) + "  ⇥" : ""
+    return hidden > 0 && root.activeTab === "all"
+      ? root.trArgs("sections.more", [Commons.I18n.formatNumber(hidden), Tabs.headerTitle(section)]) + "  ⇥" : ""
   }
 
   // Tab chip counts: what All's sections found, shown while All searches.
@@ -910,43 +930,53 @@ Item {
   // full-screen views' footers and on the "?" sheet.
   function shortFooterHints() {
     if (answerEngine.killActive || root.commandMode || root.formEditing || root.answerForm) return root.fullFooterHints()
-    return KeySheet.footerText(root.tabKeys(), false, root.alwaysNumbered)
+    return KeySheet.footerText(root.tabKeys(), false, root.alwaysNumbered, root.strings)
   }
 
   // A full-screen view's footer: every key of the tab, as text.
   function viewFooterHints() {
     if (answerEngine.killActive || root.commandMode || root.formEditing || root.answerForm) return root.fullFooterHints()
-    return KeySheet.footerText(root.tabKeys(), true, false)
+    return KeySheet.footerText(root.tabKeys(), true, false, root.strings)
   }
 
+  // Each key stays as it is written; only what it does is translated.
   function fullFooterHints() {
-    if (root.formEditing) return "Tab next field · type to edit · ↑↓ step · Enter copy · Esc text"
-    if (root.answerForm) return "Tab edit values · Enter copy · Esc clear"
+    var t = root.tr
+    if (root.formEditing) return "Tab " + t("keys.nextField") + " · " + t("hints.typeToEdit") + " · ↑↓ " + t("keys.step")
+      + " · Enter " + t("keys.copy") + " · Esc " + t("keys.text")
+    if (root.answerForm) return "Tab " + t("keys.editValues") + " · Enter " + t("keys.copy") + " · Esc " + t("keys.clear")
     if (answerEngine.killActive)
-      return "Enter end process · Ctrl+E " + (answerEngine.killExpanded ? "one row per app" : "every process") + " · Esc clear"
-    if (root.commandMode) return root.answerQuery ? "Answers only · Enter use · Ctrl+R new value · Esc clear"
-                                                  : "Type a command after / · Esc clear"
+      return "Enter " + t("keys.endProcess") + " · Ctrl+E " + (answerEngine.killExpanded ? t("keys.oneRowPerApp") : t("keys.everyProcess"))
+        + " · Esc " + t("keys.clear")
+    if (root.commandMode) return root.answerQuery
+      ? t("hints.answersOnly") + " · Enter " + t("keys.use") + " · Ctrl+R " + t("keys.newValue") + " · Esc " + t("keys.clear")
+      : t("hints.typeCommand") + " · Esc " + t("keys.clear")
     if (root.activeTab === "apps") {
       var app = root.selectedAppRow()
       var pinned = !!app && Pinned.isPinned(root.pinnedApps, app.appId)
-      return "Enter open/switch · Shift+Enter new · Ctrl+P " + (pinned ? "unpin" : "pin")
-        + (app && app.section === root.pinnedSection && root.pinnedCount > 1 ? " · Ctrl+Shift+←→ reorder" : "")
-        + " · Ctrl+G " + (root.appsView === "grid" ? "list" : "grid") + " · Del uninstall · Tab next tab · Esc close"
+      return "Enter " + t("keys.openSwitch") + " · Shift+Enter " + t("keys.new") + " · Ctrl+P " + (pinned ? t("keys.unpin") : t("keys.pin"))
+        + (app && app.section === root.pinnedSection && root.pinnedCount > 1 ? " · Ctrl+Shift+←→ " + t("keys.reorder") : "")
+        + " · Ctrl+G " + (root.appsView === "grid" ? t("keys.list") : t("keys.grid")) + " · Del " + t("keys.uninstall")
+        + " · Tab " + t("keys.nextTab") + " · Esc " + t("keys.close")
     }
     if (root.activeTab === "windows")
-      return "Enter go to window · type to filter by title, app or workspace · Tab next tab · Esc close"
+      return "Enter " + t("keys.goToWindow") + " · " + t("hints.filterWindows") + " · Tab " + t("keys.nextTab") + " · Esc " + t("keys.close")
     if (root.activeTab === "clipboard")
-      return "Enter paste · Ctrl+C copy · Ctrl+O open · Ctrl+F type · Tab next tab · Ctrl+? all keys · Esc close"
+      return "Enter " + t("keys.paste") + " · Ctrl+C " + t("keys.copy") + " · Ctrl+O " + t("keys.open") + " · Ctrl+F " + t("keys.type")
+        + " · Tab " + t("keys.nextTab") + " · Ctrl+? " + t("keys.allKeys") + " · Esc " + t("keys.close")
     if (root.activeTab === "files" || root.activeTab === "folders")
-      return "Enter open · Alt+Enter folder · Ctrl+C copy path · Ctrl+T terminal\nCtrl+F type · "
-        + (fileCtl.hasRoots ? "Ctrl+R where · " : "") + "Ctrl+S sort · Ctrl+L limit · Tab next tab · Esc close"
+      return "Enter " + t("keys.open") + " · Alt+Enter " + t("keys.folder") + " · Ctrl+C " + t("keys.copyPath") + " · Ctrl+T " + t("keys.terminal")
+        + "\nCtrl+F " + t("keys.type") + " · " + (fileCtl.hasRoots ? "Ctrl+R " + t("keys.where") + " · " : "")
+        + "Ctrl+S " + t("keys.sort") + " · Ctrl+L " + t("keys.limit") + " · Tab " + t("keys.nextTab") + " · Esc " + t("keys.close")
     if (root.activeTab === "system")
       return root.systemTwoPane
-        ? "↑↓ browse · →/Enter open · ← back · type to search" + (root.systemMatches.length > 1 && root.filterText.trim() ? " · Ctrl+↑↓ next match" : "")
-          + " · Tab next tab · Esc close"
-        : "Enter open · ←/Backspace back · Tab next tab · Esc close"
-    return (root.allTiles.length > 0 ? "↑↓←→ move" : "↑↓ move") + " · Enter open · Ctrl+G apps "
-      + (root.allAppsView === "grid" ? "list" : "grid") + " · Tab next tab · ai <question> ask AI · Esc close"
+        ? "↑↓ " + t("keys.browse") + " · →/Enter " + t("keys.open") + " · ← " + t("keys.back") + " · " + t("hints.typeToSearch")
+          + (root.systemMatches.length > 1 && root.filterText.trim() ? " · Ctrl+↑↓ " + t("keys.nextMatch") : "")
+          + " · Tab " + t("keys.nextTab") + " · Esc " + t("keys.close")
+        : "Enter " + t("keys.open") + " · ←/Backspace " + t("keys.back") + " · Tab " + t("keys.nextTab") + " · Esc " + t("keys.close")
+    return (root.allTiles.length > 0 ? "↑↓←→ " : "↑↓ ") + t("keys.move") + " · Enter " + t("keys.open") + " · Ctrl+G "
+      + (root.allAppsView === "grid" ? t("keys.appsList") : t("keys.appsGrid")) + " · Tab " + t("keys.nextTab")
+      + " · " + t("hints.askAi") + " · Esc " + t("keys.close")
   }
 
   // What the search field says before anything is typed.
@@ -955,15 +985,15 @@ Item {
     if (root.activeTab === "system") {
       var menu = root.item(root.activeMenu)
       if (menu && root.activeMenu !== "root") return (menu.title || menu.label) + "…"
-      return "Search the system menu…"
+      return root.tr("prompt.system")
     }
-    if (root.activeTab === "apps") return "Search applications…"
-    if (root.activeTab === "windows") return "Search open windows…"
+    if (root.activeTab === "apps") return root.tr("prompt.apps")
+    if (root.activeTab === "windows") return root.tr("prompt.windows")
     if (root.activeTab === "clipboard")
-      return clipboardCtl.filter.noun ? "Search clipboard " + clipboardCtl.filter.noun + "…" : "Search clipboard…"
-    if (root.activeTab === "files") return "Search files…"
-    if (root.activeTab === "folders") return "Search folders…"
-    return "Search everything…"
+      return clipboardCtl.filter.noun ? root.tr("prompt.clipboard." + clipboardCtl.filter.id) : root.tr("clipboard.search")
+    if (root.activeTab === "files") return root.tr("prompt.files")
+    if (root.activeTab === "folders") return root.tr("prompt.folders")
+    return root.tr("prompt.all")
   }
 
   function scaledFont(px) {
@@ -1306,14 +1336,6 @@ Item {
     }
   }
 
-  function setLanguage(raw) {
-    var code = String(raw || "").trim()
-    if (!/^[a-z]{2,3}(-[A-Za-z]{2})?$/.test(code)) code = "en"
-    if (root.language === code) return
-    root.language = code
-    menuCatalogFile.reload()
-  }
-
   // Merge defaults + user extension. Later entries override earlier ones
   // on a per-key basis (so the user can tweak label/icon/action without
   // re-declaring the whole row).
@@ -1362,9 +1384,9 @@ Item {
       // Profile names are powerprofilesctl ids; only the label is translated,
       // and the id stays searchable through searchTerms.
       labelFor: function(value) {
-        if (value === "power-saver") return Commons.I18n.t("menu.powerProfilePowerSaver")
-        if (value === "balanced") return Commons.I18n.t("menu.powerProfileBalanced")
-        if (value === "performance") return Commons.I18n.t("menu.powerProfilePerformance")
+        if (value === "power-saver") return root.tr("menu.powerProfilePowerSaver")
+        if (value === "balanced") return root.tr("menu.powerProfileBalanced")
+        if (value === "performance") return root.tr("menu.powerProfilePerformance")
         return value
       },
       actionFor: function(value) { return "omarchy-powerprofiles-set autodetect " + Util.shellQuote(value) }
@@ -2089,20 +2111,20 @@ Item {
   // What a lone "/" lists: one example per answer, each a row that fills the
   // query when picked, so the commands are discoverable without docs.
   readonly property var commandExamples: [
-    { icon: "󰃬", example: "2+3*4", detail: "Calculator", starts: /^[\d.(+\-]|^(sqrt|abs|log|ln|sin|cos|tan|pi)/ },
-    { icon: "󰓡", example: "100 km to miles", detail: "Units", starts: /^[\d.]/ },
-    { icon: "󰄔", example: "123 eur to usd", detail: "Currency", starts: /^[\d.$€£¥]/ },
-    { icon: "󰅐", example: "time in tokyo", detail: "Time zones" },
-    { icon: "󰅴", example: "password 24", detail: "Password (Ctrl+R for another)" },
+    { icon: "󰃬", example: "2+3*4", detail: root.tr("examples.calculator"), starts: /^[\d.(+\-]|^(sqrt|abs|log|ln|sin|cos|tan|pi)/ },
+    { icon: "󰓡", example: "100 km to miles", detail: root.tr("examples.units"), starts: /^[\d.]/ },
+    { icon: "󰄔", example: "123 eur to usd", detail: root.tr("examples.currency"), starts: /^[\d.$€£¥]/ },
+    { icon: "󰅐", example: "time in tokyo", detail: root.tr("examples.timeZones") },
+    { icon: "󰅴", example: "password 24", detail: root.tr("examples.password") },
     { icon: "󰅴", example: "uuid", detail: "UUID v4" },
-    { icon: "󰅴", example: "epoch", detail: "Unix time, or `epoch 1700000000`" },
+    { icon: "󰅴", example: "epoch", detail: root.tr("examples.epoch") },
     { icon: "󰅴", example: "sha256 text", detail: "SHA-256" },
-    { icon: "󰅴", example: "base64 text", detail: "Base64 encode (b64d to decode)" },
-    { icon: "󰅴", example: "urlencode a b&c", detail: "URL encode (urldecode to decode)" },
-    { icon: "󰚌", example: "kill firefox", detail: "End a process" },
-    { icon: "󰖟", example: "github.com", detail: "Open a URL" },
-    { icon: "󰆍", example: "shell htop", detail: "Run in a terminal" },
-    { icon: "󰚩", example: "ai what is Omarchy?", detail: "Ask an AI agent" }
+    { icon: "󰅴", example: "base64 text", detail: root.tr("examples.base64") },
+    { icon: "󰅴", example: "urlencode a b&c", detail: root.tr("examples.urlencode") },
+    { icon: "󰚌", example: "kill firefox", detail: root.tr("examples.kill") },
+    { icon: "󰖟", example: "github.com", detail: root.tr("examples.url") },
+    { icon: "󰆍", example: "shell htop", detail: root.tr("examples.shell") },
+    { icon: "󰚩", example: "ai what is Omarchy?", detail: root.tr("examples.ai") }
   ]
 
   // A hint fits what is typed so far when the typed text is a start of its
@@ -2197,8 +2219,8 @@ Item {
     if (root.dmenuMultiple && root.dmenuOnChange.length === 0) {
       rows.push(MenuModel.sanitizeRow({
         itemId: "dmenu.apply", disabled: false, kind: "dmenu", icon: "", iconFont: "",
-        appIcon: "", appId: "", label: Commons.I18n.t("common.apply"), target: "",
-        detail: Commons.I18n.tn("menu.selectedCount", root.dmenuSelected.length).arg(Commons.I18n.formatNumber(root.dmenuSelected.length)), path: "", imagePath: "", swatch: "", childCount: 0,
+        appIcon: "", appId: "", label: root.tr("common.apply"), target: "",
+        detail: root.trn("menu.selectedCount", root.dmenuSelected.length).arg(Commons.I18n.formatNumber(root.dmenuSelected.length)), path: "", imagePath: "", swatch: "", childCount: 0,
         action: "", provider: "", score: -1, section: "", trailText: ""
       }))
     }
@@ -2253,7 +2275,7 @@ Item {
     for (var i = 0; i < displayModel.count; i++) {
       var row = displayModel.get(i)
       if (row.itemId === "dmenu.apply") {
-        displayModel.setProperty(i, "detail", Commons.I18n.tn("menu.selectedCount", root.dmenuSelected.length).arg(Commons.I18n.formatNumber(root.dmenuSelected.length)))
+        displayModel.setProperty(i, "detail", root.trn("menu.selectedCount", root.dmenuSelected.length).arg(Commons.I18n.formatNumber(root.dmenuSelected.length)))
       } else if (row.kind === "dmenu") {
         var value = MenuModel.dmenuValue(root.dmenuOptions[Number(row.itemId.substring(6))])
         displayModel.setProperty(i, "icon", root.dmenuSelected.indexOf(value) !== -1 ? "✓" : "○")
@@ -2398,7 +2420,7 @@ Item {
         : root.systemSearchRows(query, "root", false)
       // As tiles, Apps fills up to AllTiles.ROWS strips instead.
       var limit = id === "apps" && root.allAppsView === "grid" ? AllTiles.ROWS * root.allTileColumns : 0
-      sections.push({ title: order[i].title, rows: sectionRows, limit: limit })
+      sections.push({ title: root.tr("tabs." + id), rows: sectionRows, limit: limit })
       totals[id] = sectionRows.length
     }
     if (!Tabs.sameCounts(totals, root.allSectionTotals)) root.allSectionTotals = totals
@@ -2511,7 +2533,7 @@ Item {
     else if (root.activeTab === "all") {
       rows = root.allTabRows(query)
       if (root.allAppsView === "grid")
-        tiles = AllTiles.layout(rows, Tabs.sectionHeader("apps"), root.allTileColumns)
+        tiles = AllTiles.layout(rows, Tabs.headerSection(root.tr("tabs.apps")), root.allTileColumns)
     }
     else if (root.activeTab === "files" || root.activeTab === "folders") rows = fileCtl.filesTabRows()
 
@@ -3040,7 +3062,7 @@ Item {
   function openDmenu(payload) {
     requestSerial += 1
     mode = payload.mode === "input" ? "input" : "select"
-    dmenuPrompt = MenuModel.sanitizeText(String(payload.prompt || (mode === "input" ? Commons.I18n.t("menu.inputPrompt") : Commons.I18n.t("menu.selectPrompt"))), 256)
+    dmenuPrompt = MenuModel.sanitizeText(String(payload.prompt || (mode === "input" ? root.tr("menu.inputPrompt") : root.tr("menu.selectPrompt"))), 256)
     // Whatever a caller sends over IPC: at most 100000 options, and none
     // over 64 KiB (the value is returned as typed, so a longer one is left
     // out rather than cut).
@@ -3558,18 +3580,9 @@ Item {
     }
   }
 
-  // The language choice and its catalog are watched the same way, so
-  // picking a language under Setup retitles the menu with no shell restart.
-  FileView {
-    id: languageFile
-    path: root.languagePath
-    watchChanges: true
-    printErrors: false
-    onLoaded: root.setLanguage(text())
-    onLoadFailed: root.setLanguage("")
-    onFileChanged: reload()
-  }
-
+  // The catalog follows the language (a new path is a new read) and is
+  // watched like the menu sources, so picking a language under Setup
+  // retitles the menu with no shell restart.
   FileView {
     id: menuCatalogFile
     path: root.omarchyPath + "/default/i18n/" + root.language + "/menu.json"
@@ -3578,6 +3591,24 @@ Item {
     onLoaded: { root.menuCatalog = root.parseCatalog(text()); root.rebuildItemsFromSources(true) }
     onLoadFailed: { root.menuCatalog = ({}); root.rebuildItemsFromSources(true) }
     onFileChanged: reload()
+  }
+
+  // Rows are built in JS and keep the text they were built with: build them
+  // again when either catalog changes, so a language picked under Setup shows
+  // at once. Both change on a switch, often more than once; Qt.callLater
+  // runs the rebuild once.
+  Connections {
+    target: Commons.I18n
+    function onStringsChanged() { Qt.callLater(root.relabelRows) }
+  }
+  Connections {
+    target: omniCatalog
+    function onStringsChanged() { Qt.callLater(root.relabelRows) }
+  }
+
+  function relabelRows() {
+    root.stringsRevision += 1
+    if (root.opened) root.rebuildDisplay(true)
   }
 
 
@@ -4085,8 +4116,8 @@ Item {
           anchors.fill: parent
           opened: root.deleteConfirmOpen
           z: 10
-          message: Commons.I18n.t("common.uninstallConfirm").arg((root.deleteTarget && root.deleteTarget.label) || "")
-          confirmText: Commons.I18n.t("common.uninstall")
+          message: root.tr("common.uninstallConfirm").arg((root.deleteTarget && root.deleteTarget.label) || "")
+          confirmText: root.tr("common.uninstall")
           background: root.background
           foreground: root.foreground
           scrim: root.scrim
@@ -4408,7 +4439,7 @@ Item {
               visible: root.systemTwoPane && displayModel.count === 0
               anchors.centerIn: resultList
               textFormat: Text.PlainText
-              text: "Enter to open"
+              text: root.tr("system.enterToOpen")
               color: root.foreground
               opacity: 0.45
               font.family: root.fontFamily
@@ -4430,7 +4461,8 @@ Item {
               textFormat: Text.PlainText
               text: (root.activeMenu === "root" ? "" : MenuModel.sanitizeText(root.pathFor(root.activeMenu)).toUpperCase())
                 + (root.systemMatches.length > 0 && !root.quietMeta
-                   ? "   ·   MATCH " + (root.systemMatchIndex + 1) + "/" + root.systemMatches.length
+                   ? "   ·   " + root.trArgs("system.match", [Commons.I18n.formatNumber(root.systemMatchIndex + 1),
+                                                         Commons.I18n.formatNumber(root.systemMatches.length)]).toUpperCase()
                      + (root.systemMatches.length > 1 ? "  CTRL+↑↓" : "")
                    : "")
               color: root.foreground
@@ -4663,7 +4695,7 @@ Item {
                   textFormat: Text.PlainText
                   readonly property string title: Tabs.headerTitle(parent.section)
                   readonly property int total: root.counts ? Tabs.headerTotal(parent.section) : 0
-                  text: (root.headerLower ? title.toLowerCase() : title.toUpperCase()) + (total > 0 ? "  " + total : "")
+                  text: (root.headerLower ? title.toLowerCase() : title.toUpperCase()) + (total > 0 ? "  " + Commons.I18n.formatNumber(total) : "")
                   color: root.foreground
                   opacity: root.headerOpacity
                   font.family: root.fontFamily

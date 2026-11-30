@@ -114,7 +114,7 @@ Item {
   }
 
   function windowRows(query) {
-    return Windows.windowRows(tracker.openWindows, query, tracker.appForClass)
+    return Windows.windowRows(tracker.openWindows, query, tracker.appForClass, tracker.menu.strings)
   }
 
   // Not named `focus`: every Item already has a `focus` property, and the

@@ -300,15 +300,18 @@ function pad2(n) {
 }
 
 // "Today 14:05", "Yesterday 09:12", "03/08 11:00", or "03/08/25 11:00".
-function formatMtime(msec, nowMs) {
+// strings: what Menu.qml passes in to write the text in the display
+// language, t(key, english); without it the English text stands.
+function formatMtime(msec, nowMs, strings) {
+  var t = strings && typeof strings.t === "function" ? strings.t : function(key, english) { return english }
   var d = new Date(msec)
   var now = new Date(nowMs === undefined ? Date.now() : nowMs)
   var hm = pad2(d.getHours()) + ":" + pad2(d.getMinutes())
   if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate())
-    return "Today " + hm
+    return t("files.today", "Today %1").replace("%1", hm)
   var yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
   if (d.getFullYear() === yest.getFullYear() && d.getMonth() === yest.getMonth() && d.getDate() === yest.getDate())
-    return "Yesterday " + hm
+    return t("files.yesterday", "Yesterday %1").replace("%1", hm)
   var dm = pad2(d.getDate()) + "/" + pad2(d.getMonth() + 1)
   if (d.getFullYear() === now.getFullYear()) return dm + " " + hm
   return dm + "/" + String(d.getFullYear()).slice(2) + " " + hm

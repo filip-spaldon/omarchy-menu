@@ -1684,10 +1684,30 @@ function percentForm(text) {
   return null
 }
 
+// strings: what Menu.qml passes in to write an answer's detail line in the
+// display language, { t(key, english), tn(key, count, forms) }. Only the
+// details: what an answer copies, and the units it is written in, stay as
+// they are. Without it the English text stands, which the Node tests check.
+function answerText(strings) {
+  return strings && typeof strings.t === "function" ? strings : {
+    t: function(key, english) { return english },
+    tn: function(key, count, forms) { return count === 1 ? forms.one : forms.other }
+  }
+}
+
+// %1, %2, ... filled from args in one pass.
+function fillText(text, args) {
+  return String(text).replace(/%(\d)/g, function(hole, n) {
+    var i = Number(n) - 1
+    return i >= 0 && i < args.length ? String(args[i]) : hole
+  })
+}
+
 // { value, label, detail, copy } for a percentage sum, or null. A currency
 // symbol typed on the amount stays on the answer; the copied value is the
 // number alone, ready to paste into something that does its own formatting.
-function evaluatePercent(query) {
+function evaluatePercent(query, strings) {
+  var text = answerText(strings)
   var found = percentForm(query)
   if (!found) return null
 
@@ -1704,17 +1724,19 @@ function evaluatePercent(query) {
   if (form.op === "add" || form.op === "sub") {
     var share = a * b / 100
     value = form.op === "add" ? a + share : a - share
-    detail = formatMathResult(b) + "% of " + money + formatMathResult(a) + unit + " is " + money + formatMathResult(share) + unit
+    detail = fillText(text.t("answers.percentOfIs", "%1% of %2 is %3"),
+                      [formatMathResult(b), money + formatMathResult(a) + unit, money + formatMathResult(share) + unit])
   } else if (form.op === "off" || form.op === "on" || form.op === "of") {
     var part = b * a / 100
     value = form.op === "off" ? b - part : form.op === "on" ? b + part : part
     detail = form.op === "of"
-      ? formatMathResult(a) + "% of " + money + formatMathResult(b) + unit
-      : (form.op === "off" ? "Saves " : "Adds ") + money + formatMathResult(part) + unit
+      ? fillText(text.t("answers.percentOf", "%1% of %2"), [formatMathResult(a), money + formatMathResult(b) + unit])
+      : fillText(form.op === "off" ? text.t("answers.saves", "Saves %1") : text.t("answers.adds", "Adds %1"),
+                 [money + formatMathResult(part) + unit])
   } else {
     if (b === 0) return null
     value = a / b * 100
-    detail = formatMathResult(a) + " of " + formatMathResult(b)
+    detail = fillText(text.t("answers.ratioOf", "%1 of %2"), [formatMathResult(a), formatMathResult(b)])
   }
 
   var number = formatMathResult(value)
@@ -1766,7 +1788,8 @@ function workTimeForm(text) {
 }
 
 // { value, label, detail, copy } for "40 hours in work days", or null.
-function evaluateWorkTime(query) {
+// strings: see answerText; the detail's assumption is translated.
+function evaluateWorkTime(query, strings) {
   var found = workTimeForm(query)
   if (!found) return null
   var amount = parseLooseNumber(found.match[1])
@@ -1778,8 +1801,8 @@ function evaluateWorkTime(query) {
   return {
     value: value,
     label: number + " " + (value === 1 ? found.to.one : found.to.many),
-    detail: formatMathResult(amount) + " " + (amount === 1 ? found.from.one : found.from.many)
-          + " · " + WORK_HOURS_PER_DAY + " h/day, " + WORK_DAYS_PER_WEEK + " days/week",
+    detail: formatMathResult(amount) + " " + (amount === 1 ? found.from.one : found.from.many) + " · "
+          + fillText(answerText(strings).t("answers.workWeek", "%1 h/day, %2 days/week"), [WORK_HOURS_PER_DAY, WORK_DAYS_PER_WEEK]),
     copy: number
   }
 }
@@ -2489,20 +2512,22 @@ function zoneWeekdayName(index) {
 
 // How far ahead or behind the other place is, in the words someone would use:
 // a whole number of hours where it is one, and the odd half hour where it is
-// not, because plenty of the world is not on the hour.
-function zoneDifference(offsetSeconds, localOffsetSeconds) {
+// not, because plenty of the world is not on the hour. strings: see
+// answerText.
+function zoneDifference(offsetSeconds, localOffsetSeconds, strings) {
+  var text = answerText(strings)
   var delta = offsetSeconds - localOffsetSeconds
-  if (delta === 0) return "same time as here"
+  if (delta === 0) return text.t("answers.sameTime", "same time as here")
 
   var ahead = delta > 0
   var minutes = Math.abs(delta) / 60
   var hours = Math.floor(minutes / 60)
   var rest = minutes % 60
 
-  var amount = hours ? (hours + (hours === 1 ? " hour" : " hours")) : ""
-  if (rest) amount += (amount ? " " : "") + rest + " min"
+  var amount = hours ? fillText(text.tn("answers.hours", hours, { one: "%1 hour", other: "%1 hours" }), [hours]) : ""
+  if (rest) amount += (amount ? " " : "") + fillText(text.t("answers.minutes", "%1 min"), [rest])
 
-  return amount + (ahead ? " ahead" : " behind")
+  return fillText(ahead ? text.t("answers.ahead", "%1 ahead") : text.t("answers.behind", "%1 behind"), [amount])
 }
 
 if (typeof module !== "undefined") {

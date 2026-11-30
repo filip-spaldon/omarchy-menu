@@ -32,7 +32,7 @@ Item {
     anchors.left: parent.left
     width: parent.width - (sortLabel.visible ? sortLabel.implicitWidth + Style.space(12) : 0)
     tabs: (bar.clipboard ? Clipboard.FILTERS : FileSearch.filtersFor(bar.menu.activeTab))
-      .map(function(f) { return { id: f.id, label: f.label, icon: "" } })
+      .map(function(f) { return { id: f.id, label: bar.menu.tr((bar.clipboard ? "clipboardFilters." : "fileFilters.") + f.id), icon: "" } })
     activeTab: bar.clipboard ? bar.clip.filter.id : bar.files.fileFilterFor(bar.menu.activeTab).id
     fontFamily: bar.menu.fontFamily
     foreground: bar.ink
@@ -81,10 +81,11 @@ Item {
     anchors.top: parent.top
     // A quiet look keeps only the sort, without icon or counter.
     readonly property var sort: FileSearch.sortMode(bar.files.fileSortMode)
+    readonly property string sortName: bar.menu.tr("sort." + sort.id)
     text: bar.quiet
-      ? (bar.files.fileSearching ? "searching…" : sort.label.toLowerCase())
-      : (bar.files.fileSearching ? "searching… · " : "") + sort.icon + " " + sort.label
-        + " · " + bar.menu.resultCount + "/" + bar.files.fileDisplayLimit
+      ? (bar.files.fileSearching ? bar.menu.tr("files.searching") : sortName.toLowerCase())
+      : (bar.files.fileSearching ? bar.menu.tr("files.searching") + " · " : "") + sort.icon + " " + sortName
+        + " · " + I18n.formatNumber(bar.menu.resultCount) + "/" + I18n.formatNumber(bar.files.fileDisplayLimit)
     color: bar.ink
     opacity: 0.5
     font.family: bar.menu.fontFamily

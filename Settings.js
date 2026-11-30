@@ -284,17 +284,24 @@ function cyclePosition(pos, direction) {
 }
 
 // A short name for where the card is, with an arrow pointing there:
-// "↘ bottom right", "↑ top", "● centre".
-function positionLabel(pos) {
+// "↘ bottom right", "↑ top", "● centre". strings: what the menu passes in
+// to write the name in the display language, t(key, english); without it
+// the English name stands.
+function positionLabel(pos, strings) {
   var arrows = {
     "top left": "↖", "top": "↑", "top right": "↗",
     "left": "←", "centre": "●", "right": "→",
     "bottom left": "↙", "bottom": "↓", "bottom right": "↘"
   }
+  var keys = {
+    "top left": "position.topLeft", "top": "position.top", "top right": "position.topRight",
+    "left": "position.left", "centre": "position.centre", "right": "position.right",
+    "bottom left": "position.bottomLeft", "bottom": "position.bottom", "bottom right": "position.bottomRight"
+  }
   var v = pos.anchorY === "middle" ? "" : pos.anchorY
   var h = pos.anchorX === "center" ? "" : pos.anchorX
   var name = (v + " " + h).trim() || "centre"
-  return arrows[name] + " " + name
+  return arrows[name] + " " + (strings && typeof strings.t === "function" ? strings.t(keys[name], name) : name)
 }
 
 // The card's left edge on a screen w wide, kept `margin` from the sides.

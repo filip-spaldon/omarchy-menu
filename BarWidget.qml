@@ -12,6 +12,7 @@ import "Tabs.js" as Tabs
 import "MenuModel.js" as MenuModel
 import "ai/AiAdapters.js" as AiAdapters
 import "ai/AiConfig.js" as AiConfig
+import "Strings.js" as Strings
 
 // Bar button for the launcher. Left click opens a popup, right click the
 // menu ("barLeftClick": "menu" in state.json swaps them). The popup holds
@@ -123,9 +124,15 @@ Panel {
     return ""
   }
 
-  function percent(v) { return Math.round(v * 100) + " %" }
-  function onOff(v) { return v ? "On" : "Off" }
-  function capitalize(v) { return v ? v.charAt(0).toUpperCase() + v.slice(1) : "" }
+  // Omni's strings in the display language, as the menu reads them
+  // (Menu.qml, Strings.js); `strings` is what the JS models take.
+  Translations { id: omniCatalog; directory: Qt.resolvedUrl("i18n") }
+  function tr(key, english) { return Strings.translate(key, english, I18n.t, omniCatalog.t) }
+  function trn(key, count, english) { return Strings.translatePlural(key, count, english, I18n.tn, omniCatalog.tn) }
+  readonly property var strings: ({ t: root.tr, tn: root.trn, number: I18n.formatNumber })
+
+  function percent(v) { return I18n.formatNumber(Math.round(v * 100)) + " %" }
+  function onOff(v) { return v ? tr("settings.on") : tr("settings.off") }
 
   // ------------------------------------------------------------------ rows --
   // One flat list drives the popup: headers, option rows and the System
@@ -152,21 +159,21 @@ Panel {
     function row(r) { r.type = "row"; if (r.enabled === undefined) r.enabled = true; out.push(r) }
     function item(r) { r.indent = true; row(r) }
 
-    row({ key: "settings", label: "Settings", icon: "󰒓", value: settingsOpen ? "⌄" : "›" })
+    row({ key: "settings", label: tr("settings.settings"), icon: "󰒓", value: settingsOpen ? "⌄" : "›" })
     if (settingsError) note(settingsError)
     if (settingsOpen) {
       for (var g = 0; g < groups.length; g++) {
         var group = groups[g]
         var open = openGroups.indexOf(group.id) >= 0
         var count = group.id === "roots" && roots.length > 0 ? roots.length + "  " : ""
-        row({ key: "group:" + group.id, label: group.label, icon: group.icon, group: true,
+        row({ key: "group:" + group.id, label: tr("settings.group." + group.id), icon: group.icon, group: true,
               value: count + (open ? "⌄" : "›") })
         if (open) appendGroup(group.id, note, item)
       }
-      row({ key: "open:folder", label: "Settings folder", icon: "󰉋", value: "Open" })
+      row({ key: "open:folder", label: tr("settings.folder"), icon: "󰉋", value: tr("settings.open") })
     }
 
-    header("SYSTEM")
+    header(tr("tabs.system").toUpperCase())
     for (var e = 0; e < systemEntries.length; e++) {
       var entry = systemEntries[e]
       if (entry.when && whenResults[entry.id] !== true) continue
@@ -177,73 +184,74 @@ Panel {
 
   function appendGroup(id, note, row) {
     if (id === "bar") {
-      if (!stateValid) note("state.json is not valid JSON")
-      row({ key: "barLeftClick", label: "Left click", value: barLeftClick === "menu" ? "Menu" : "Settings", adjust: true, enabled: stateValid })
-      row({ key: "barRightClick", label: "Right click", value: barLeftClick === "menu" ? "Settings" : "Menu", adjust: true, enabled: stateValid })
+      if (!stateValid) note(tr("settings.invalidJson").arg("state.json"))
+      row({ key: "barLeftClick", label: tr("settings.leftClick"), value: barLeftClick === "menu" ? tr("settings.menu") : tr("settings.settings"), adjust: true, enabled: stateValid })
+      row({ key: "barRightClick", label: tr("settings.rightClick"), value: barLeftClick === "menu" ? tr("settings.settings") : tr("settings.menu"), adjust: true, enabled: stateValid })
     } else if (id === "launcher") {
-      if (!stateValid) note("state.json is not valid JSON")
-      row({ key: "cursorStyle", label: "Cursor", value: capitalize(cursorStyle), adjust: true, enabled: stateValid })
-      row({ key: "cursorBlink", label: "Cursor blink", value: onOff(cursorBlink), toggle: true, enabled: stateValid })
-      row({ key: "cursorWhenEmpty", label: "Cursor in empty field", value: onOff(cursorWhenEmpty), toggle: true, enabled: stateValid })
-      row({ key: "commandsWithoutSlash", label: "Answers without “/”", value: onOff(commandsWithoutSlash), toggle: true, enabled: stateValid })
+      if (!stateValid) note(tr("settings.invalidJson").arg("state.json"))
+      row({ key: "cursorStyle", label: tr("settings.cursor"), value: tr("settings.cursorStyle." + cursorStyle), adjust: true, enabled: stateValid })
+      row({ key: "cursorBlink", label: tr("settings.cursorBlink"), value: onOff(cursorBlink), toggle: true, enabled: stateValid })
+      row({ key: "cursorWhenEmpty", label: tr("settings.cursorWhenEmpty"), value: onOff(cursorWhenEmpty), toggle: true, enabled: stateValid })
+      row({ key: "commandsWithoutSlash", label: tr("settings.commandsWithoutSlash"), value: onOff(commandsWithoutSlash), toggle: true, enabled: stateValid })
     } else if (id === "tabs") {
       var tabs = Tabs.orderTabs(tabOrder)
       // SUPER + SPACE's tab; ← → cycles it.
       var openOn = tabs.filter(function(t) { return t.id === openTab })[0]
-      row({ key: "openTab", label: "Open on", value: openOn ? openOn.label : "First tab", adjust: true, enabled: stateValid })
-      note("Enter switches on or off, ← → moves")
+      row({ key: "openTab", label: tr("settings.openTab"), value: openOn ? tr("tabs." + openOn.id) : tr("settings.firstTab"), adjust: true, enabled: stateValid })
+      note("Enter " + tr("settings.switchesTab") + ", ← → " + tr("settings.moves"))
       for (var t = 0; t < tabs.length; t++)
-        row({ key: "tab:" + tabs[t].id, label: tabs[t].label, icon: tabs[t].icon,
-              value: disabledTabs.indexOf(tabs[t].id) >= 0 ? "Off" : "On", toggle: true, move: true, enabled: stateValid })
+        row({ key: "tab:" + tabs[t].id, label: tr("tabs." + tabs[t].id), icon: tabs[t].icon,
+              value: onOff(disabledTabs.indexOf(tabs[t].id) < 0), toggle: true, move: true, enabled: stateValid })
     } else if (id === "all") {
       // The Apps section as list rows or tiles; ← → cycles it.
-      note("Enter switches a section on or off, ← → moves")
+      note("Enter " + tr("settings.switchesSection") + ", ← → " + tr("settings.moves"))
       var sections = Tabs.orderSections(sectionOrder)
       for (var s = 0; s < sections.length; s++) {
         var tabOff = disabledTabs.indexOf(sections[s].id) >= 0
-        row({ key: "section:" + sections[s].id, label: sections[s].title, icon: tabIcon(sections[s].id),
-              value: tabOff ? "Tab off" : (sectionsOff.indexOf(sections[s].id) >= 0 ? "Off" : "On"),
+        row({ key: "section:" + sections[s].id, label: tr("tabs." + sections[s].id), icon: tabIcon(sections[s].id),
+              value: tabOff ? tr("settings.tabOff") : onOff(sectionsOff.indexOf(sections[s].id) < 0),
               toggle: !tabOff, move: true, enabled: stateValid })
       }
     } else if (id === "look") {
-      if (!styleValid) note("style.json is not valid JSON")
-      row({ key: "style:fontScale", label: "Text size", value: Settings.styleNumber(sty, "fontScale").toFixed(2) + "×", adjust: true, enabled: styleValid })
-      row({ key: "style:cardWidth", label: "Width", value: String(Math.round(Settings.styleNumber(sty, "cardWidth"))), adjust: true, enabled: styleValid })
-      row({ key: "style:bodyHeight", label: "Results height", value: percent(Settings.styleNumber(sty, "bodyHeight")), adjust: true, enabled: styleValid })
-      row({ key: "style:fixedHeight", label: "Fixed height", value: onOff(fixedHeight), toggle: true, enabled: styleValid })
+      if (!styleValid) note(tr("settings.invalidJson").arg("style.json"))
+      row({ key: "style:fontScale", label: tr("settings.textSize"), value: I18n.formatNumber(Settings.styleNumber(sty, "fontScale"), 2) + "×", adjust: true, enabled: styleValid })
+      row({ key: "style:cardWidth", label: tr("settings.width"), value: I18n.formatNumber(Math.round(Settings.styleNumber(sty, "cardWidth"))), adjust: true, enabled: styleValid })
+      row({ key: "style:bodyHeight", label: tr("settings.resultsHeight"), value: percent(Settings.styleNumber(sty, "bodyHeight")), adjust: true, enabled: styleValid })
+      row({ key: "style:fixedHeight", label: tr("settings.fixedHeight"), value: onOff(fixedHeight), toggle: true, enabled: styleValid })
       // Alt+arrows move the card from the menu itself; this cycles the presets.
-      row({ key: "style:position", label: "Position", value: Settings.positionLabel(Settings.stylePosition(sty)), adjust: true, enabled: styleValid })
-      row({ key: "style:look", label: "Look", value: Looks.lookLabel(Looks.styleLook(sty)), adjust: true, enabled: styleValid })
-      row({ key: "style:pickerHeight", label: "Picker height", value: percent(Settings.styleNumber(sty, "pickerHeight")), adjust: true, enabled: styleValid })
-      row({ key: "style:tabSlide", label: "Tab animation", value: onOff(tabSlideOn), toggle: true, enabled: styleValid })
+      row({ key: "style:position", label: tr("settings.position"), value: Settings.positionLabel(Settings.stylePosition(sty), root.strings), adjust: true, enabled: styleValid })
+      row({ key: "style:look", label: tr("settings.look"), value: Looks.lookLabel(Looks.styleLook(sty)), adjust: true, enabled: styleValid })
+      row({ key: "style:pickerHeight", label: tr("settings.pickerHeight"), value: percent(Settings.styleNumber(sty, "pickerHeight")), adjust: true, enabled: styleValid })
+      row({ key: "style:tabSlide", label: tr("settings.tabAnimation"), value: onOff(tabSlideOn), toggle: true, enabled: styleValid })
     } else if (id === "ai") {
-      if (!aiValid) note("ai.json is not valid JSON")
-      row({ key: "ai:agent", label: "Agent", value: aiAgent ? agentLabel(aiAgent) : "None installed", adjust: true,
+      if (!aiValid) note(tr("settings.invalidJson").arg("ai.json"))
+      row({ key: "ai:agent", label: tr("settings.agent"), value: aiAgent ? agentLabel(aiAgent) : tr("settings.noneInstalled"), adjust: true,
             enabled: stateValid && installedAgents.length > 1 })
-      row({ key: "ai:model", label: "Model", field: true, enabled: aiValid && aiAgent !== "" })
-      row({ key: "ai:effort", label: "Effort", value: aiEffort || "CLI default", adjust: true,
+      row({ key: "ai:model", label: tr("settings.model"), field: true, enabled: aiValid && aiAgent !== "" })
+      row({ key: "ai:effort", label: tr("settings.effort"), value: aiEffort || tr("settings.cliDefault"), adjust: true,
             enabled: aiValid && aiAgent !== "" && (Settings.AGENT_EFFORTS[aiAgent] || [""]).length > 1 })
     } else if (id === "roots") {
-      note("Mounted folders searched besides your home. Enter on/off · ← → live or index · r reindex · x remove")
+      note(tr("settings.rootsNote") + " Enter " + tr("settings.onOff") + " · ← → " + tr("settings.liveOrIndex")
+           + " · r " + tr("settings.reindex") + " · x " + tr("settings.remove"))
       var now = Date.now()
       for (var r = 0; r < roots.length; r++) {
         var rt = roots[r]
         var status = rootStatus[rt.id]
-        var value = !rt.enabled ? "Off"
-          : indexingRoot === rt.id ? "Indexing…"
-          : Roots.cacheLabel(rt.cacheMinutes)
-        if (removeArmed === rt.id) value = "x again removes"
+        var value = !rt.enabled ? tr("settings.off")
+          : indexingRoot === rt.id ? tr("settings.indexing")
+          : Roots.cacheLabel(rt.cacheMinutes, root.strings)
+        if (removeArmed === rt.id) value = "x " + tr("settings.againRemoves")
         row({ key: "root:" + rt.id, rootId: rt.id, label: rt.label,
               icon: status && Roots.isNetworkFs(status.fsType) ? "󰒍" : "󰉋",
-              detail: Roots.describe(rt, status, now), value: value, adjust: true, enabled: stateValid })
+              detail: Roots.describe(rt, status, now, root.strings), value: value, adjust: true, enabled: stateValid })
       }
-      row({ key: "root:add", label: "Add folder…", icon: "󰐕", value: pickProc.running ? "Choosing…" : "Browse", enabled: stateValid })
+      row({ key: "root:add", label: tr("settings.addFolder"), icon: "󰐕", value: pickProc.running ? tr("settings.choosing") : tr("settings.browse"), enabled: stateValid })
     } else if (id === "zoxide") {
-      note(zoxideInstalled ? "Folders you visit often rank higher" : "zoxide is not installed")
-      row({ key: "zoxide:mode", label: "Ranking",
-            value: zoxideMode === "off" ? "Off" : zoxideMode === "rank" ? "Boost" : "Boost + results",
+      note(zoxideInstalled ? tr("settings.zoxideNote") : tr("settings.zoxideMissing"))
+      row({ key: "zoxide:mode", label: tr("settings.ranking"),
+            value: zoxideMode === "off" ? tr("settings.off") : zoxideMode === "rank" ? tr("settings.boost") : tr("settings.boostResults"),
             adjust: true, enabled: stateValid && zoxideInstalled })
-      row({ key: "zoxide:add", label: "Learn folders opened here", value: onOff(zoxideAdd), toggle: true,
+      row({ key: "zoxide:add", label: tr("settings.zoxideAdd"), value: onOff(zoxideAdd), toggle: true,
             enabled: stateValid && zoxideInstalled && zoxideMode !== "off" })
     }
   }
@@ -436,7 +444,7 @@ Panel {
   function pickFolders() {
     if (pickProc.running || !stateValid) return
     close()
-    pickProc.command = Roots.pickCommand("Add search roots")
+    pickProc.command = Roots.pickCommand(tr("settings.addRootsTitle"))
     pickProc.running = true
   }
 
@@ -530,8 +538,10 @@ Panel {
 
   // The System submenu's actions, defaults merged with the user's extension
   // the way the menu merges them; their `when:` guards run once per open.
+  // The defaults are retitled in the display language first, as the menu
+  // retitles them, so a user's own rows and labels still win.
   function rebuildSystemEntries() {
-    var merged = MenuModel.mergeMenuSources(root.defaultMenuItems, root.userMenuItems)
+    var merged = MenuModel.mergeMenuSources(MenuModel.applyTranslations(root.defaultMenuItems, root.menuCatalog), root.userMenuItems)
     var entries = []
     var guarded = ({})
     for (var i = 0; i < merged.itemOrder.length; i++) {
@@ -644,6 +654,18 @@ Panel {
     onLoaded: function(text) { root.userMenuItems = MenuModel.parseMenuJsonc(text); root.rebuildSystemEntries() }
   }
 
+  // Omarchy's catalog for the shipped System actions, in the language
+  // I18n follows: a new language is a new path, read again.
+  property var menuCatalog: ({})
+  FileView {
+    path: Quickshell.env("OMARCHY_PATH") + "/default/i18n/" + I18n.language + "/menu.json"
+    watchChanges: true
+    printErrors: false
+    onLoaded: { root.menuCatalog = Settings.parseObject(text()) || ({}); root.rebuildSystemEntries() }
+    onLoadFailed: { root.menuCatalog = ({}); root.rebuildSystemEntries() }
+    onFileChanged: reload()
+  }
+
   SettingsWriter {
     id: stateWriter; directory: root.stateDir; path: root.statePath
     onSaved: function(text) { root.stateData = Settings.parseObject(text) }
@@ -708,9 +730,7 @@ Panel {
     // Each monitor's bar has its own button: re-read the click mapping when
     // the pointer arrives, so a change made from another bar applies here.
     onTooltipHoveredChanged: if (tooltipHovered && !root.opened) stateReader.load(root.statePath, Settings.STATE_MAX_BYTES)
-    tooltipText: root.barLeftClick === "menu"
-      ? "Left click: menu\nRight click: settings and system"
-      : "Left click: settings and system\nRight click: menu"
+    tooltipText: root.barLeftClick === "menu" ? root.tr("settings.tooltipMenuLeft") : root.tr("settings.tooltipSettingsLeft")
     onPressed: function(buttonCode) {
       if (buttonCode !== Qt.LeftButton && buttonCode !== Qt.RightButton) return
       var popup = (buttonCode === Qt.LeftButton) === (root.barLeftClick === "settings")
@@ -784,7 +804,7 @@ Panel {
           PanelHero {
             width: parent.width
             title: "Omarchy Menu Omni"
-            meta: root.settingsOpen ? "Changes apply on the next open" : "Launcher settings and system actions"
+            meta: root.settingsOpen ? root.tr("settings.changesNextOpen") : root.tr("settings.heroMeta")
             foreground: root.foreground
             fontFamily: root.fontFamily
             iconComponent: Component {
@@ -951,7 +971,7 @@ Panel {
           anchors.leftMargin: Style.space(6)
           anchors.rightMargin: Style.space(6)
           horizontalAlignment: root.modelEditing ? Text.AlignLeft : Text.AlignRight
-          text: root.modelEditing ? root.modelDraft + "▏" : (root.aiModel || "CLI default")
+          text: root.modelEditing ? root.modelDraft + "▏" : (root.aiModel || root.tr("settings.cliDefault"))
           textFormat: Text.PlainText
           color: root.modelEditing ? root.foreground : root.dim
           font.family: root.fontFamily

@@ -150,14 +150,14 @@ Item {
       kind: "calc",
       icon: "󰃬",
       label: result,
-      detail: "Copy to clipboard"
+      detail: answers.menu.tr("answers.copyToClipboard")
     })
   }
 
   // "$30 + 20%", "20% off 50", "50 as a % of 200". Copied like a calculator
   // result: the number alone, without any currency symbol it was typed with.
   function percentRow(query) {
-    var result = MenuModel.evaluatePercent(query)
+    var result = MenuModel.evaluatePercent(query, answers.menu.strings)
     if (!result) return null
     if (result.to) return answers.percentCurrencyRow(result)
 
@@ -181,13 +181,13 @@ Item {
     var detail = result.label
     if (converted) {
       label = MenuModel.formatCurrencyValue(converted.value) + " " + result.to
-      detail += " at " + MenuModel.formatCurrencyRate(converted.rate)
+      detail = answers.menu.trArgs("answers.at", [detail, MenuModel.formatCurrencyRate(converted.rate)])
       var asOf = answers.currencyRatesDate()
       if (asOf) detail += " · " + asOf
     } else {
       label = result.label + " → " + result.to
-      detail = !snapshot ? (answers.currencyFetchFailed ? "Exchange rates unavailable" : "Fetching exchange rates…")
-        : "No rate for " + (snapshot.rates[result.from] ? result.to : result.from)
+      detail = !snapshot ? answers.ratesStatus()
+        : answers.menu.tr("answers.noRate").arg(snapshot.rates[result.from] ? result.to : result.from)
     }
     return answers.menu.queryRow({
       kind: "currency",
@@ -202,7 +202,7 @@ Item {
   // "40 hours in work days": an 8-hour day and a 5-day week, which the
   // detail line says, since that is the whole of the assumption.
   function workTimeRow(query) {
-    var result = MenuModel.evaluateWorkTime(query)
+    var result = MenuModel.evaluateWorkTime(query, answers.menu.strings)
     if (!result) return null
 
     return answers.menu.queryRow({
@@ -229,7 +229,7 @@ Item {
     // Temperature scales disagree about zero, so there is no ratio between
     // them to show and the row just restates what was asked.
     var detail = converted.rate
-      ? asked + " at " + MenuModel.formatUnitValue(converted.rate)
+      ? answers.menu.trArgs("answers.at", [asked, MenuModel.formatUnitValue(converted.rate)])
       : asked
 
     return answers.menu.queryRow({
@@ -255,7 +255,7 @@ Item {
         kind: "util",
         icon: "󰅴",
         label: parsed.keyword,
-        detail: "Gathering randomness…",
+        detail: answers.menu.tr("answers.gatheringRandomness"),
         ready: false
       })
     }
@@ -265,7 +265,7 @@ Item {
       icon: "󰅴",
       label: answer.label,
       // A reroll is only discoverable if the row says so.
-      detail: answers.regenerableQuery() ? answer.detail + " · Ctrl+R for another" : answer.detail,
+      detail: answers.regenerableQuery() ? answer.detail + " · " + answers.menu.tr("answers.another") : answer.detail,
       payload: answer.copy
     })
   }
@@ -321,7 +321,7 @@ Item {
       if (argument) return null
       if (!answers.ensureRandomBytes(16)) return "pending"
       var uuid = MenuModel.uuidFromBytes(answers.takeRandomBytes(16))
-      return { label: uuid, detail: "Random UUID v4", copy: uuid }
+      return { label: uuid, detail: answers.menu.tr("answers.uuid"), copy: uuid }
     }
 
     if (keyword === "password") {
@@ -334,39 +334,39 @@ Item {
       if (!answers.ensureRandomBytes(needed)) return "pending"
       var password = MenuModel.passwordFromBytes(answers.takeRandomBytes(needed), length)
       if (!password) return "pending"
-      return { label: password, detail: length + " random characters", copy: password }
+      return { label: password, detail: answers.menu.trn("answers.randomCharacters", length).arg(I18n.formatNumber(length)), copy: password }
     }
 
     if (keyword === "base64" || keyword === "b64") {
       if (!argument) return null
       var encoded = MenuModel.base64Encode(argument)
-      return { label: encoded, detail: "base64 of “" + argument + "”", copy: encoded }
+      return { label: encoded, detail: answers.menu.tr("answers.base64Of").arg(argument), copy: encoded }
     }
 
     if (keyword === "b64d" || keyword === "unbase64") {
       if (!argument) return null
       var decoded = MenuModel.base64Decode(argument)
       if (!decoded) return null
-      return { label: decoded, detail: "Decoded from base64", copy: decoded }
+      return { label: decoded, detail: answers.menu.tr("answers.base64Decoded"), copy: decoded }
     }
 
     if (keyword === "urlencode") {
       if (!argument) return null
       var escaped = encodeURIComponent(argument)
-      return { label: escaped, detail: "Percent-encoded", copy: escaped }
+      return { label: escaped, detail: answers.menu.tr("answers.percentEncoded"), copy: escaped }
     }
 
     if (keyword === "urldecode") {
       if (!argument) return null
       var unescaped = ""
       try { unescaped = decodeURIComponent(argument) } catch (e) { return null }
-      return { label: unescaped, detail: "Percent-decoded", copy: unescaped }
+      return { label: unescaped, detail: answers.menu.tr("answers.percentDecoded"), copy: unescaped }
     }
 
     if (keyword === "sha256") {
       if (!argument) return null
       var digest = MenuModel.sha256Hex(argument)
-      return { label: digest, detail: "SHA-256 of “" + argument + "”", copy: digest }
+      return { label: digest, detail: answers.menu.tr("answers.sha256Of").arg(argument), copy: digest }
     }
 
     if (keyword === "epoch") {
@@ -374,14 +374,14 @@ Item {
         var now = String(Math.floor(Date.now() / 1000))
         return {
           label: now,
-          detail: "Seconds since 1970 · " + Qt.formatDateTime(new Date(), "d MMM HH:mm:ss"),
+          detail: answers.menu.tr("answers.epochNow").arg(new Date().toLocaleString(Qt.locale(I18n.formatLocale), "d MMM HH:mm:ss")),
           copy: now
         }
       }
       var milliseconds = MenuModel.epochMilliseconds(argument)
       if (milliseconds === null) return null
       var when = Qt.formatDateTime(new Date(milliseconds), "ddd d MMM yyyy HH:mm:ss")
-      return { label: when, detail: "Local time for " + argument, copy: when }
+      return { label: when, detail: answers.menu.tr("answers.localTimeFor").arg(argument), copy: when }
     }
 
     return null
@@ -431,7 +431,7 @@ Item {
     if (!answers.processList) {
       return [answers.menu.queryRow({
         kind: "kill", icon: "󰚌",
-        label: filter, detail: "Listing processes…", ready: false
+        label: filter, detail: answers.menu.tr("answers.listingProcesses"), ready: false
       })]
     }
 
@@ -439,7 +439,7 @@ Item {
     if (found.length === 0) {
       return [answers.menu.queryRow({
         kind: "kill", icon: "󰚌",
-        label: filter, detail: "No process by that name", ready: false
+        label: filter, detail: answers.menu.tr("answers.noProcess"), ready: false
       })]
     }
 
@@ -452,7 +452,7 @@ Item {
         label: found[i].name,
         // A group's figures are the whole app's: its processes summed.
         detail: "pid " + found[i].pid
-              + (found[i].count > 1 ? " · " + found[i].count + " processes" : "")
+              + (found[i].count > 1 ? " · " + answers.menu.trn("answers.processes", found[i].count).arg(I18n.formatNumber(found[i].count)) : "")
               + " · " + found[i].cpu.toFixed(1) + "% cpu · " + MenuModel.formatMemory(found[i].rss),
         // pid and start time: Menu.killProcess signals only that process.
         payload: MenuModel.killTarget(found[i].pid, found[i].start)
@@ -506,13 +506,13 @@ Item {
     var here = MenuModel.zoneClock(Date.now(), answers.localZoneOffset)
     // The day only earns a place on the line when it is not today's.
     var sameDay = there.date === here.date && there.month === here.month && there.year === here.year
-    var weekday = MenuModel.zoneWeekdayName(there.weekday).slice(0, 3)
+    var weekday = Qt.locale(I18n.formatLocale).dayName(there.weekday, Locale.ShortFormat)
 
     return answers.menu.queryRow({
       kind: "time",
       icon: "󰅐",
       label: sameDay ? there.time : there.time + " " + weekday,
-      detail: zone + " · " + MenuModel.zoneDifference(offset, answers.localZoneOffset),
+      detail: zone + " · " + MenuModel.zoneDifference(offset, answers.localZoneOffset, answers.menu.strings),
       payload: there.time
     })
   }
@@ -522,7 +522,7 @@ Item {
       kind: "time",
       icon: "󰅐",
       label: place,
-      detail: "Reading the zone database…",
+      detail: answers.menu.tr("answers.readingZones"),
       ready: false
     })
   }
@@ -562,7 +562,7 @@ Item {
       kind: "url",
       icon: "󰖟",
       label: link.display,
-      detail: "Open in browser",
+      detail: answers.menu.tr("answers.openInBrowser"),
       payload: link.url
     })
   }
@@ -586,10 +586,10 @@ Item {
     return answers.menu.queryRow({
       kind: "websearch",
       icon: "󰍉",
-      label: "Search the web",
+      label: answers.menu.tr("answers.searchWeb"),
       detail: answers.webSearchUsesBrowserDefault
-        ? "Look up “" + text + "” in your browser"
-        : "Look up “" + text + "” on " + answers.webSearchName,
+        ? answers.menu.tr("answers.lookUpInBrowser").arg(text)
+        : answers.menu.trArgs("answers.lookUpOn", [text, answers.webSearchName]),
       payload: payload
     })
   }
@@ -614,15 +614,15 @@ Item {
       label = MenuModel.formatCurrencyValue(converted.value) + " " + parsed.to
       // Terse because the row is one line of a narrow card: what was asked,
       // the rate it went through, and how old that rate is.
-      detail = asked + " at " + MenuModel.formatCurrencyRate(converted.rate)
+      detail = answers.menu.trArgs("answers.at", [asked, MenuModel.formatCurrencyRate(converted.rate)])
       var asOf = answers.currencyRatesDate()
       if (asOf) detail += " · " + asOf
     } else {
       label = asked + " → " + parsed.to
       if (!snapshot)
-        detail = answers.currencyFetchFailed ? "Exchange rates unavailable" : "Fetching exchange rates…"
+        detail = answers.ratesStatus()
       else
-        detail = "No rate for " + (snapshot.rates[parsed.from] ? parsed.to : parsed.from)
+        detail = answers.menu.tr("answers.noRate").arg(snapshot.rates[parsed.from] ? parsed.to : parsed.from)
     }
 
     return answers.menu.queryRow({
@@ -640,8 +640,13 @@ Item {
   function currencyRatesDate() {
     var snapshot = answers.currencyRates
     if (!snapshot) return ""
-    if (snapshot.updated > 0) return Qt.formatDate(new Date(snapshot.updated * 1000), "d MMM")
+    if (snapshot.updated > 0) return new Date(snapshot.updated * 1000).toLocaleDateString(Qt.locale(I18n.formatLocale), "d MMM")
     return snapshot.date || ""
+  }
+
+  // What a conversion says while it has no rates to go through.
+  function ratesStatus() {
+    return answers.currencyFetchFailed ? answers.menu.tr("answers.ratesUnavailable") : answers.menu.tr("answers.fetchingRates")
   }
 
   // Fetched on demand -- the first conversion someone types -- so a menu never
@@ -718,7 +723,7 @@ Item {
       kind: "shell",
       icon: "󰆍",
       label: command,
-      detail: "Run in a new terminal",
+      detail: answers.menu.tr("answers.runInTerminal"),
       payload: command
     })
   }

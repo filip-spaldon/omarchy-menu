@@ -168,7 +168,7 @@ Item {
   property string rootScope: "all"
 
   readonly property var scopeChoices: {
-    var out = [{ id: "all", label: "Everywhere", icon: "" }, { id: "home", label: "Home", icon: "" }]
+    var out = [{ id: "all", label: searcher.menu.tr("scope.all"), icon: "" }, { id: "home", label: searcher.menu.tr("scope.home"), icon: "" }]
     for (var i = 0; i < searcher.roots.length; i++) out.push({ id: searcher.roots[i].id, label: searcher.roots[i].label, icon: "" })
     return out
   }
@@ -455,8 +455,8 @@ Item {
   // for it twice (Files and Folders both split one ranking) while a
   // keystroke rebuilds 3-5 times. The rows only change with the query, the
   // results (fileResultsVersion, bumped on new results, mtimes and zoxide
-  // scores), the sort, zoxide's mode, the limit, and -- for "Yesterday
-  // 16:27" -- the minute.
+  // scores), the sort, zoxide's mode, the limit, the language the rows are
+  // written in, and -- for "Yesterday 16:27" -- the minute.
   property int fileResultsVersion: 0
   onFileResultsChanged: searcher.fileResultsVersion += 1
   readonly property var rowsMemo: ({ key: "", rows: [] })
@@ -464,7 +464,7 @@ Item {
   function fileRows(spec, limit) {
     if (!spec || spec.scope !== searcher.fileResultsScope) return []
     var key = [spec.key, searcher.fileResultsScope, searcher.fileResultsVersion, searcher.fileSortMode,
-               searcher.menu.zoxideMode, limit, Math.floor(Date.now() / 60000)].join("\n")
+               searcher.menu.zoxideMode, limit, Math.floor(Date.now() / 60000), searcher.menu.stringsRevision].join("\n")
     if (searcher.rowsMemo.key !== key) {
       searcher.rowsMemo.rows = searcher.computeFileRows(spec, limit)
       searcher.rowsMemo.key = key
@@ -493,9 +493,9 @@ Item {
         kind: item.isDir ? "folder" : "file",
         icon: item.icon,
         label: item.name,
-        detail: offline ? item.dir + " · offline" : item.dir,
+        detail: offline ? item.dir + " · " + searcher.menu.tr("files.offline") : item.dir,
         payload: item.path,
-        trail: item.mtimeMs ? FileSearch.formatMtime(item.mtimeMs, now) : ""
+        trail: item.mtimeMs ? FileSearch.formatMtime(item.mtimeMs, now, searcher.menu.strings) : ""
       }))
     }
     return rows

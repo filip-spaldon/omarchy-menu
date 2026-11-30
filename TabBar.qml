@@ -262,7 +262,7 @@ Item {
       horizontalAlignment: Text.AlignLeft
       font.features: ({ "tnum": 1 })
       textFormat: Text.PlainText
-      text: count !== undefined ? (count > 99 ? "99+" : String(count)) : ""
+      text: count !== undefined ? (count > 99 ? I18n.formatNumber(99) + "+" : I18n.formatNumber(count)) : ""
       color: label.lit ? label.owner.litColor : label.owner.foreground
       opacity: label.lit ? 0.8 : 0.5
       font.family: label.owner.fontFamily

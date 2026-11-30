@@ -25,6 +25,11 @@ Item {
   readonly property int gridColumns: tileGrid.columns
   readonly property bool gridShown: kon.menu.gridActive
 
+  // "12 shapes": a count in the display language.
+  function countText(key, n) {
+    return kon.menu.trn(key, n).arg(I18n.formatNumber(n))
+  }
+
   // A colour per kind, from the theme's accent turned around the colour
   // wheel, so every theme gets its own set. Shape carries the kind too, so
   // colour is never the only difference.
@@ -262,8 +267,9 @@ Item {
     width: kon.listW
     textFormat: Text.PlainText
     readonly property bool empty: !kon.menu.filterText && !kon.sys && !kon.sheet
-    readonly property string crumb: kon.menu.activeMenu === "root" ? "System" : "System › " + kon.menu.pathFor(kon.menu.activeMenu)
-    text: kon.sheet ? "Every key" : kon.sys ? crumb + (kon.menu.filterText ? " · " + kon.menu.filterText : "")
+    readonly property string crumb: kon.menu.activeMenu === "root" ? kon.menu.tr("tabs.system")
+      : kon.menu.tr("tabs.system") + " › " + kon.menu.pathFor(kon.menu.activeMenu)
+    text: kon.sheet ? kon.menu.tr("views.everyKey") : kon.sys ? crumb + (kon.menu.filterText ? " · " + kon.menu.filterText : "")
       : (empty ? kon.menu.promptText() : kon.menu.filterText)
     color: kon.ink
     opacity: empty ? 0.4 : 1
@@ -285,8 +291,8 @@ Item {
     x: kon.area.x
     y: query.y + Style.space(8)
     textFormat: Text.PlainText
-    text: kon.menu.positionHint || (kon.sheet ? KeySheet.CHEATSHEET.length + " groups"
-      : kon.sys ? kon.menu.systemCategories.length + " categories" : kon.shownCount + " shapes")
+    text: kon.menu.positionHint || (kon.sheet ? kon.countText("views.groups", KeySheet.CHEATSHEET.length)
+      : kon.sys ? kon.countText("views.categories", kon.menu.systemCategories.length) : kon.countText("views.shapes", kon.shownCount))
     color: Color.accent
     opacity: 0.8
     font.family: kon.menu.fontFamily
@@ -727,7 +733,7 @@ Item {
       clip: true
 
       Repeater {
-        model: KeySheet.CHEATSHEET
+        model: KeySheet.cheatsheet(kon.menu.strings)
         Column {
           id: group
           required property var modelData
@@ -758,7 +764,7 @@ Item {
               }
               Text {
                 textFormat: Text.PlainText
-                text: "#" + String(group.index + 1).padStart(2, "0") + " · " + group.modelData.keys.length + " keys"
+                text: "#" + String(group.index + 1).padStart(2, "0") + " · " + kon.countText("views.keyCount", group.modelData.keys.length)
                 color: Color.accent
                 opacity: 0.8
                 font.family: kon.menu.fontFamily
@@ -914,9 +920,9 @@ Item {
     x: kon.area.x
     y: kon.height - Style.space(48)
     textFormat: Text.PlainText
-    text: kon.sheet ? "every group a shape · any key closes"
-      : kon.sys ? "System has no chaos: categories on a grid, sized by their entries; the open one's entries on a ring"
-      : "● app   ■ file   ▲ folder   ✚ system   ▬ window   ○ clipboard     size = match · tilt = age · spiral = rank"
+    text: kon.sheet ? kon.menu.tr("views.konstruktSheetRules")
+      : kon.sys ? kon.menu.tr("views.konstruktSystemRules")
+      : kon.menu.tr("views.konstruktLegend")
     color: kon.ink
     opacity: 0.45
     font.family: kon.menu.fontFamily

@@ -2,7 +2,7 @@ import QtQuick
 import qs.Commons
 import "KeySheet.js" as KeySheet
 
-// The "?" key sheet on the card (Ctrl+?): every key of KeySheet.CHEATSHEET,
+// The "?" key sheet on the card (Ctrl+?): every key of KeySheet.cheatsheet,
 // in groups, two columns. The card's looks set it in their own type: classic
 // outlined keycaps; Mala bare lowercase words, the keys in full ink and
 // what they do dimmed; Wayfinder each group a line with its keys
@@ -25,7 +25,7 @@ Rectangle {
     spacing: Style.space(18)
 
     Repeater {
-      model: KeySheet.CHEATSHEET
+      model: KeySheet.cheatsheet(sheet.menu.strings)
       Column {
         id: group
         required property var modelData

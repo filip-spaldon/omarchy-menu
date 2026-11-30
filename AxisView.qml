@@ -87,7 +87,7 @@ Item {
     width: axis.crossX - x - Style.space(40)
     y: axis.crossY - height + Math.round(font.pixelSize * 0.22)
     textFormat: Text.PlainText
-    text: axis.sheet ? "Every key" : (empty ? axis.menu.promptText() : axis.menu.filterText)
+    text: axis.sheet ? axis.menu.tr("views.everyKey") : (empty ? axis.menu.promptText() : axis.menu.filterText)
     color: axis.ink
     opacity: empty ? 0.35 : 1
     elide: Text.ElideLeft
@@ -124,7 +124,7 @@ Item {
     y: axis.crossY - queryText.height - Style.space(28)
     textFormat: Text.PlainText
     visible: !axis.sys || axis.sheet
-    text: axis.menu.positionHint || (axis.sheet ? "KEYS" : "QUERY")
+    text: axis.menu.positionHint || (axis.sheet ? axis.menu.tr("views.keys") : axis.menu.tr("views.query")).toUpperCase()
     color: axis.ink
     opacity: 0.4
     font.family: axis.menu.fontFamily
@@ -143,7 +143,7 @@ Item {
     y: axis.crossY - height + Math.round(font.pixelSize * 0.22)
     textFormat: Text.PlainText
     readonly property string path: axis.menu.activeMenu === "root" ? "" : axis.menu.pathFor(axis.menu.activeMenu)
-    text: "System" + (path ? "  ›  " + path : "") + (axis.menu.filterText ? "  ·  " + axis.menu.filterText : "")
+    text: axis.menu.tr("tabs.system") + (path ? "  ›  " + path : "") + (axis.menu.filterText ? "  ·  " + axis.menu.filterText : "")
     color: axis.ink
     elide: Text.ElideRight
     font.family: "Noto Serif"
@@ -493,7 +493,7 @@ Item {
     width: Math.max(0, axis.width - x - Style.space(48))
     sourceComponent: Item {
       id: keys
-      readonly property var lines: KeySheet.sheetLines()
+      readonly property var lines: KeySheet.sheetLines(KeySheet.cheatsheet(axis.menu.strings))
       readonly property int lineH: Math.max(Style.space(14), Math.min(Math.round(axis.menu.scaledFont(Style.font.body) * 1.75),
                                                                     Math.floor(axis.height * 0.86 / Math.max(1, keys.lines.length))))
       readonly property int keyW: Style.space(190)

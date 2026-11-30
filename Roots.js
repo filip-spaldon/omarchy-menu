@@ -152,11 +152,24 @@ function nextCache(minutes, direction) {
   return CACHE_CHOICES[((i + (direction < 0 ? -1 : 1)) % n + n) % n]
 }
 
-function cacheLabel(minutes) {
-  if (!minutes) return "Live"
-  if (minutes < 60) return "Index " + minutes + " min"
-  if (minutes < 1440) return "Index " + Math.round(minutes / 60) + " h"
-  return "Index " + Math.round(minutes / 1440) + " d"
+// strings: what the settings popup passes in to write the text in the
+// display language, { t(key, english), tn(key, count, forms), number(value) }.
+// Without it the English text stands, which is what the Node tests check.
+function textFor(strings) {
+  return strings && typeof strings.t === "function" ? strings : {
+    t: function(key, english) { return english },
+    tn: function(key, count, forms) { return count === 1 ? forms.one : forms.other },
+    number: function(value) { return String(value) }
+  }
+}
+
+function cacheLabel(minutes, strings) {
+  var text = textFor(strings)
+  function index(key, english, n) { return text.t(key, english).replace("%1", text.number(n)) }
+  if (!minutes) return text.t("roots.live", "Live")
+  if (minutes < 60) return index("roots.indexMinutes", "Index %1 min", minutes)
+  if (minutes < 1440) return index("roots.indexHours", "Index %1 h", Math.round(minutes / 60))
+  return index("roots.indexDays", "Index %1 d", Math.round(minutes / 1440))
 }
 
 function enabledRoots(roots) {
@@ -380,20 +393,26 @@ function parseStatus(text) {
   return map
 }
 
-function formatBytes(n) {
+// number: the display language's formatNumber(value, decimals), so a size
+// reads "1,2 TB" where a comma is the decimal separator; plain digits without.
+function formatBytes(n, number) {
   if (!(n >= 0)) return ""
   var units = ["B", "KB", "MB", "GB", "TB", "PB"]
   var i = 0
   while (n >= 1000 && i < units.length - 1) { n /= 1000; i++ }
-  return (n >= 100 || i === 0 ? Math.round(n) : n.toFixed(1)) + " " + units[i]
+  var whole = n >= 100 || i === 0
+  var text = typeof number === "function" ? (whole ? number(Math.round(n)) : number(n, 1)) : (whole ? Math.round(n) : n.toFixed(1))
+  return text + " " + units[i]
 }
 
-function formatAge(ms, nowMs) {
+function formatAge(ms, nowMs, strings) {
+  var text = textFor(strings)
+  function ago(key, english, n) { return text.t(key, english).replace("%1", text.number(n)) }
   var s = Math.max(0, Math.round(((nowMs === undefined ? Date.now() : nowMs) - ms) / 1000))
-  if (s < 60) return "just now"
-  if (s < 3600) return Math.round(s / 60) + " min ago"
-  if (s < 86400) return Math.round(s / 3600) + " h ago"
-  return Math.round(s / 86400) + " d ago"
+  if (s < 60) return text.t("time.justNow", "just now")
+  if (s < 3600) return ago("time.minutesAgo", "%1 min ago", Math.round(s / 60))
+  if (s < 86400) return ago("time.hoursAgo", "%1 h ago", Math.round(s / 3600))
+  return ago("time.daysAgo", "%1 d ago", Math.round(s / 86400))
 }
 
 function formatCount(n) {
@@ -402,19 +421,25 @@ function formatCount(n) {
 
 // A root for the settings popup, one fact per line: where it lives; its
 // file system, source and free space (or that it is offline); the index.
-function describe(root, status, nowMs) {
+// strings: see textFor.
+function describe(root, status, nowMs, strings) {
+  var text = textFor(strings)
   var lines = [root.path]
-  if (!status) return lines.concat(["checking…"]).join("\n")
-  if (!status.online) lines.push("offline")
+  if (!status) return lines.concat([text.t("roots.checking", "checking…")]).join("\n")
+  if (!status.online) lines.push(text.t("roots.offline", "offline"))
   else {
     var where = status.source && status.source !== status.fsType ? status.fsType + " · " + status.source : status.fsType
     var parts = where ? [where] : []
-    if (status.freeBytes >= 0) parts.push(formatBytes(status.freeBytes) + " free")
+    if (status.freeBytes >= 0) parts.push(text.t("roots.free", "%1 free").replace("%1", formatBytes(status.freeBytes, strings && strings.number)))
     if (parts.length) lines.push(parts.join(" · "))
   }
   if (root.cacheMinutes > 0) {
-    if (status.indexedAt > 0) lines.push((status.indexCount >= 0 ? formatCount(status.indexCount) + " paths, " : "") + "indexed " + formatAge(status.indexedAt, nowMs))
-    else lines.push("not indexed yet")
+    var age = formatAge(status.indexedAt, nowMs, strings)
+    if (status.indexedAt > 0) lines.push(status.indexCount >= 0
+      ? text.tn("roots.indexedPaths", status.indexCount, { one: "%1 path, indexed %2", other: "%1 paths, indexed %2" })
+          .replace(/%([12])/g, function(hole, n) { return n === "1" ? formatCount(status.indexCount) : age })
+      : text.t("roots.indexed", "indexed %1").replace("%1", age))
+    else lines.push(text.t("roots.notIndexed", "not indexed yet"))
   }
   return lines.join("\n")
 }

@@ -60,7 +60,7 @@ BorderSurface {
   readonly property bool showsSwatch: !row.tiled && !row.showsThumb && Clipboard.isSwatch(row.swatch)
   // Open windows of an application row, for the running marker.
   readonly property int windowCount: row.kind === "app" && !row.tiled ? row.menu.appWindowCount(row.appId) : 0
-  readonly property string trailShown: row.tiled ? "" : row.trailText.length > 0 ? row.trailText : Windows.runningLabel(row.windowCount)
+  readonly property string trailShown: row.tiled ? "" : row.trailText.length > 0 ? row.trailText : Windows.runningLabel(row.windowCount, row.menu.strings)
   readonly property string shortcutHint: !row.tiled && !row.disabled
     ? row.menu.systemShortcutHint(row.itemId, row.kind, row.action) : ""
 
@@ -73,9 +73,9 @@ BorderSurface {
   readonly property real labelCenterY: contentColumn.y + labelLine.y + labelText.y + labelText.height / 2
   // The selected row's actions and their keys, where the date was.
   readonly property var actions: !row.hasCursor ? []
-    : (row.kind === "file" || row.kind === "folder" ? [["↵", "open"], ["alt ↵", "folder"], ["^C", "path"]]
-    : row.kind === "app" ? [["↵", "open"], ["shift ↵", "new window"]]
-    : row.kind === "window" ? [["↵", "go to"]] : [])
+    : (row.kind === "file" || row.kind === "folder" ? [["↵", row.menu.tr("keys.open")], ["alt ↵", row.menu.tr("keys.folder")], ["^C", row.menu.tr("keys.path")]]
+    : row.kind === "app" ? [["↵", row.menu.tr("keys.open")], ["shift ↵", row.menu.tr("keys.newWindow")]]
+    : row.kind === "window" ? [["↵", row.menu.tr("keys.goTo")]] : [])
   // The label with the query's match in the accent colour, or "" to keep
   // plain text (Menu.qml, markRow).
   required property string marked

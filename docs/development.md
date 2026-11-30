@@ -46,10 +46,12 @@ Local fixes on top of the merge:
 ```bash
 node tests/menu_unit_test.js
 node tests/ai_unit_test.js
+node tests/i18n_test.js
 ```
 
-These suites exercise the JavaScript models and AI adapters. Use the live shell
-to check QML rendering, keyboard focus, plugin registration.
+These suites exercise the JavaScript models, the AI adapters and the
+translation catalogs. Use the live shell to check QML rendering, keyboard
+focus, plugin registration.
 
 ## Safety checklist
 
@@ -124,6 +126,7 @@ marketplace inputs. Validate a clean checkout before publishing:
 omarchy plugin validate .
 node tests/menu_unit_test.js
 node tests/ai_unit_test.js
+node tests/i18n_test.js
 ```
 
 The standard installer and updater follow the repository default branch.
