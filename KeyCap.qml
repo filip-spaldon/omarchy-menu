@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 
 // A key as the footer draws it: the key's name in an outlined box.
 // The footer and the System tab's shortcut hints share it.
@@ -9,7 +10,7 @@ Rectangle {
   required property string text
   required property real fontSize
   property string fontFamily: ""
-  property color ink: Color.menu.foreground
+  property color ink: Commons.Color.menu.foreground
 
   width: label.implicitWidth + Style.space(8)
   height: label.implicitHeight + Style.space(2)

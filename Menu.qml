@@ -308,8 +308,8 @@ Item {
   readonly property int pinnedStripPad: Style.space(6)
   // The strip's tint and outline: the theme accent, faint enough under the
   // cursor's own highlight to read in light and dark themes alike.
-  readonly property color pinnedBackground: Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.10)
-  readonly property color pinnedBorder: Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.55)
+  readonly property color pinnedBackground: Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.10)
+  readonly property color pinnedBorder: Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.55)
 
   function stripPad(info) {
     return info && info.lines ? root.pinnedStripPad : 0
@@ -511,14 +511,14 @@ Item {
   // Bound to the central [menu] section in shell.toml via Color.qml.
   // Each color already includes its alpha companion (composed in the
   // singleton), so consumers can drop them straight into a Rectangle.
-  property color background: Color.menu.background
-  property color foreground: Color.menu.text
-  property color border: Color.menu.border
+  property color background: Commons.Color.menu.background
+  property color foreground: Commons.Color.menu.text
+  property color border: Commons.Color.menu.border
   property var borderSpec: Border.surfaceSpec("menu", "border", border, Math.max(1, Style.space(2)))
-  property color scrim: Color.menu.scrim
-  property color selectedBackground: Color.menu.selectedBackground
-  property color selectedText: Color.menu.selectedText
-  property color selectedBorder: Color.menu.selectedBorder
+  property color scrim: Commons.Color.menu.scrim
+  property color selectedBackground: Commons.Color.menu.selectedBackground
+  property color selectedText: Commons.Color.menu.selectedText
+  property color selectedBorder: Commons.Color.menu.selectedBorder
   property var selectedBorderSpec: Border.surfaceSpec("menu", "selected-border", selectedBorder, 0)
   // The selection mark (result rows, System categories): a theme's own
   // [menu] selected-* colours when it sets them, else an accent tint and edge.
@@ -526,16 +526,16 @@ Item {
   // "sets" means differs from the template's value (foreground at 0.08,
   // accent, the active border at 0.25).
   function themeSets(key, templateValue, templateAlpha) {
-    var v = Color.shellValues["menu." + key]
+    var v = Commons.Color.shellValues["menu." + key]
     if (typeof v !== "string" || v.length === 0) return false
-    var a = Color.shellValues["menu." + key + "-alpha"]
+    var a = Commons.Color.shellValues["menu." + key + "-alpha"]
     var sameAlpha = a === undefined || Number(a) === templateAlpha
     var sameValue = typeof templateValue === "string" ? v === templateValue : Qt.colorEqual(v, templateValue)
     return !(sameValue && sameAlpha)
   }
-  readonly property color selectionFill: root.themeSets("selected-background", Color.foreground, 0.08) ? root.selectedBackground : Util.alpha(Color.accent, 0.13)
-  readonly property color selectionEdge: root.themeSets("selected-border", "hyprland.active-border-foreground", 0.25) ? root.selectedBorder : Color.accent
-  readonly property color selectionText: root.themeSets("selected-text", Color.accent, undefined) ? root.selectedText : root.foreground
+  readonly property color selectionFill: root.themeSets("selected-background", Commons.Color.foreground, 0.08) ? root.selectedBackground : Util.alpha(Commons.Color.accent, 0.13)
+  readonly property color selectionEdge: root.themeSets("selected-border", "hyprland.active-border-foreground", 0.25) ? root.selectedBorder : Commons.Color.accent
+  readonly property color selectionText: root.themeSets("selected-text", Commons.Color.accent, undefined) ? root.selectedText : root.foreground
   // --- Look ------------------------------------------------------------------
   // The dials this fork adds on top of the stock geometry. Everything below
   // derives from them, so a redesign is an edit here rather than a hunt
@@ -669,7 +669,7 @@ Item {
   // cleared worked out and laid out their labels again before the new rows
   // did the same -- the match paid for twice. And a delegate that imports a
   // .js file evaluates the whole file again for every row.
-  readonly property string matchOpen: (root.matchUnderline ? "<u>" : "") + "<font color=\"" + (root.matchInk ? root.foreground : Color.accent) + "\">"
+  readonly property string matchOpen: (root.matchUnderline ? "<u>" : "") + "<font color=\"" + (root.matchInk ? root.foreground : Commons.Color.accent) + "\">"
   readonly property string matchClose: "</font>" + (root.matchUnderline ? "</u>" : "")
   function markRow(row) {
     row.marked = !root.filterText || row.kind === "example" ? ""
@@ -3912,8 +3912,8 @@ Item {
           y: atBottom ? card.height + gap - arm : -gap
           width: arm
           height: arm
-          Rectangle { width: cropMark.arm; height: 2; y: cropMark.atBottom ? cropMark.arm - 2 : 0; color: Color.accent }
-          Rectangle { width: 2; height: cropMark.arm; x: cropMark.atRight ? cropMark.arm - 2 : 0; color: Color.accent }
+          Rectangle { width: cropMark.arm; height: 2; y: cropMark.atBottom ? cropMark.arm - 2 : 0; color: Commons.Color.accent }
+          Rectangle { width: 2; height: cropMark.arm; x: cropMark.atRight ? cropMark.arm - 2 : 0; color: Commons.Color.accent }
         }
       }
 
@@ -4365,7 +4365,7 @@ Item {
                       radius: Math.round(height / 4)
                       color: formPiece.focused && root.formFresh ? root.selectedBackground : "transparent"
                       border.width: formPiece.focused && !root.formFresh ? 1 : 0
-                      border.color: Color.accent
+                      border.color: Commons.Color.accent
 
                       Rectangle {
                         anchors.fill: parent
@@ -4416,7 +4416,7 @@ Item {
             activeTab: aiCtl.isAiMode ? aiCtl.aiAgent : root.activeTab
             fontFamily: root.fontFamily
             foreground: root.foreground
-            accent: Color.accent
+            accent: Commons.Color.accent
             fontSize: root.scaledFont(Style.font.body)
             anim: root.tabAnim
             tabStyle: root.tabStyle
@@ -4612,7 +4612,7 @@ Item {
                   visible: root.drawnLook === "mala"
                   textFormat: Text.PlainText
                   text: "●"
-                  color: Color.accent
+                  color: Commons.Color.accent
                   font.family: root.fontFamily
                   font.pixelSize: root.scaledFont(Style.font.bodySmall)
                   width: Style.space(22)
@@ -4660,7 +4660,7 @@ Item {
                 y: resultList.originY
                 width: Math.max(2, Style.space(3))
                 height: Math.max(0, Math.min(head, tail) - resultList.originY)
-                color: Color.accent
+                color: Commons.Color.accent
 
                 // The head is the selection: it lands on the new stop in the
                 // same frame as the selected ring and row, on every move, so
@@ -4728,7 +4728,7 @@ Item {
                 y: Math.min(route.head, route.tail) - width / 2
                 height: span + width
                 radius: width / 2
-                color: Color.accent
+                color: Commons.Color.accent
               }
 
               section.property: "section"

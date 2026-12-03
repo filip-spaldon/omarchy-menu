@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 
 // An app in the Wayfinder look's grid: a stop on a line. Each row of the grid
 // is one line running through its stops; the route is lit in accent up to
@@ -21,7 +22,7 @@ Item {
     width: parent.width + Style.space(6)
     y: t.lineY - height / 2
     height: t.passed || t.tile.hasCursor ? Style.space(3) : Style.space(2)
-    color: t.passed ? Color.accent : Util.alpha(t.menu.foreground, 0.22)
+    color: t.passed ? Commons.Color.accent : Util.alpha(t.menu.foreground, 0.22)
   }
   // The route stops at the selected stop: lit up to its middle only.
   Rectangle {
@@ -30,7 +31,7 @@ Item {
     width: parent.width / 2 + Style.space(3)
     y: t.lineY - height / 2
     height: Style.space(3)
-    color: Color.accent
+    color: Commons.Color.accent
   }
 
   Image {
@@ -65,14 +66,14 @@ Item {
     y: t.lineY - size / 2
     color: t.menu.background
     border.width: t.tile.hasCursor ? Style.space(3) : Math.max(1, Style.space(2))
-    border.color: t.tile.hasCursor || t.passed ? Color.accent : Util.alpha(t.menu.foreground, 0.45)
+    border.color: t.tile.hasCursor || t.passed ? Commons.Color.accent : Util.alpha(t.menu.foreground, 0.45)
     Rectangle {
       visible: t.tile.hasCursor
       anchors.centerIn: parent
       width: Style.space(4)
       height: width
       radius: width / 2
-      color: Color.accent
+      color: Commons.Color.accent
     }
   }
 
@@ -109,7 +110,7 @@ Item {
     y: Style.space(2)
     textFormat: Text.PlainText
     text: String.fromCharCode(65 + (t.tile.tileCol % 26)) + (t.tile.tileRow + 1)
-    color: t.tile.hasCursor ? Color.accent : t.menu.foreground
+    color: t.tile.hasCursor ? Commons.Color.accent : t.menu.foreground
     opacity: t.tile.hasCursor ? 1 : 0.35
     font.family: t.menu.fontFamily
     font.pixelSize: t.menu.scaledFont(Style.font.caption)

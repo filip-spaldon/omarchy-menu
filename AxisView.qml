@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import "Tabs.js" as Tabs
 import "KeySheet.js" as KeySheet
 
@@ -102,7 +103,7 @@ Item {
     width: Math.max(2, Math.round(queryText.font.pixelSize / 28))
     height: Math.round(queryText.font.pixelSize * 0.8)
     y: axis.crossY - height - Style.space(4)
-    color: Color.accent
+    color: Commons.Color.accent
   }
 
   Text {
@@ -164,7 +165,7 @@ Item {
     activeTab: axis.menu.activeTab
     fontFamily: axis.menu.fontFamily
     foreground: axis.ink
-    accent: Color.accent
+    accent: Commons.Color.accent
     fontSize: axis.menu.scaledFont(Style.font.caption)
     anim: axis.menu.tabAnim
     tabStyle: "word"
@@ -431,7 +432,7 @@ Item {
         Text {
           textFormat: Text.PlainText
           text: cat.modelData.icon
-          color: cat.picked ? Color.accent : axis.ink
+          color: cat.picked ? Commons.Color.accent : axis.ink
           font.family: cat.modelData.iconFont || axis.menu.fontFamily
           font.pixelSize: axis.menu.scaledFont(Style.font.iconLarge)
           anchors.verticalCenter: parent.verticalCenter
@@ -573,7 +574,7 @@ Item {
     width: size
     height: size
     radius: size / 2
-    color: Util.alpha(Color.accent, 0.08)
+    color: Util.alpha(Commons.Color.accent, 0.08)
   }
 
   Rectangle {
@@ -582,7 +583,7 @@ Item {
     width: Style.space(9)
     height: width
     radius: width / 2
-    color: Color.accent
+    color: Commons.Color.accent
   }
 
   Text {

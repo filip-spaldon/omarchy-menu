@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import "FileSearch.js" as FileSearch
 import "Clipboard.js" as Clipboard
 
@@ -46,7 +47,7 @@ Item {
       : bar.clipboard ? bar.clip.filter.id : bar.files.fileFilterFor(bar.menu.activeTab).id
     fontFamily: bar.menu.fontFamily
     foreground: bar.ink
-    accent: Color.accent
+    accent: Commons.Color.accent
     fontSize: bar.fontSize
     anim: bar.menu.tabAnim
     tabStyle: bar.chipStyle
@@ -73,7 +74,7 @@ Item {
     activeTab: bar.files.currentScope()
     fontFamily: bar.menu.fontFamily
     foreground: bar.ink
-    accent: Color.accent
+    accent: Commons.Color.accent
     fontSize: bar.fontSize
     tabStyle: bar.scopeStyle
     tabCase: bar.scopeCase
