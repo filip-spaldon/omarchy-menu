@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "SystemShortcuts.js" as SystemShortcuts
 
@@ -39,7 +40,7 @@ BorderSurface {
     visible: category.menu.drawnLook === "mala" && category.focusedHere
     textFormat: Text.PlainText
     text: "●"
-    color: Color.accent
+    color: Commons.Color.accent
     font.family: category.menu.fontFamily
     font.pixelSize: category.menu.scaledFont(Style.font.bodySmall)
     anchors.left: parent.left
@@ -67,7 +68,7 @@ BorderSurface {
     textFormat: Text.PlainText
     visible: category.menu.categoryIcons
     text: category.modelData.icon
-    color: category.picked ? Color.accent : category.menu.foreground
+    color: category.picked ? Commons.Color.accent : category.menu.foreground
     font.family: category.modelData.iconFont || category.menu.fontFamily
     font.pixelSize: category.menu.scaledFont(Style.font.iconLarge)
     width: visible ? category.menu.iconSlotWidth : 0
@@ -132,7 +133,7 @@ BorderSurface {
         textFormat: Text.PlainText
         text: category.menu.shortcutCase === "upper" ? category.hint.toUpperCase()
           : category.hint.toLowerCase()
-        color: category.menu.shortcutAccent ? Color.accent : category.menu.foreground
+        color: category.menu.shortcutAccent ? Commons.Color.accent : category.menu.foreground
         opacity: category.menu.shortcutAccent ? 0.8 : 0.4
         font.family: category.menu.fontFamily
         font.pixelSize: category.menu.scaledFont(Style.font.caption)

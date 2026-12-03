@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import "AllTiles.js" as AllTiles
 import "Clipboard.js" as Clipboard
 import qs.Ui
@@ -108,7 +109,7 @@ BorderSurface {
       color: row.menu.background
       border.width: row.hasCursor ? Style.space(3) : Math.max(1, Style.space(2))
       border.color: row.hasCursor || (row.menu.cursorActive && row.index < row.menu.selectedIndex)
-        ? Color.accent : Util.alpha(row.menu.foreground, 0.45)
+        ? Commons.Color.accent : Util.alpha(row.menu.foreground, 0.45)
 
       // A little under the ring's size, growing into it in step with the
       // train (no overshoot: it read as a second motion). Leaving is instant.
@@ -134,7 +135,7 @@ BorderSurface {
         width: Style.space(4)
         height: width
         radius: width / 2
-        color: Color.accent
+        color: Commons.Color.accent
       }
     }
 
@@ -263,7 +264,7 @@ BorderSurface {
       width: visible ? refText.implicitWidth + Style.space(10) : 0
       height: refText.implicitHeight + Style.space(4)
       radius: Style.space(3)
-      color: row.hasCursor ? Color.accent : "transparent"
+      color: row.hasCursor ? Commons.Color.accent : "transparent"
       border.width: row.hasCursor ? 0 : 1
       border.color: Util.alpha(row.menu.foreground, 0.35)
       anchors.right: trail.left

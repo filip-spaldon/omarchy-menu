@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 
 // An app in the Konstrukt look's grid: its shape (an app is a circle, in the
 // accent, as in the field) and its name. The selected one gets the list's
@@ -13,13 +14,13 @@ Item {
   Rectangle {
     visible: t.tile.hasCursor
     anchors.fill: parent
-    color: Util.alpha(Color.accent, 0.12)
+    color: Util.alpha(Commons.Color.accent, 0.12)
   }
   Rectangle {
     visible: t.tile.hasCursor
     width: Math.max(3, Style.space(3))
     height: parent.height
-    color: Color.accent
+    color: Commons.Color.accent
   }
 
   Rectangle {
@@ -30,7 +31,7 @@ Item {
     width: size
     height: size
     radius: size / 2
-    color: t.tile.hasCursor ? t.menu.foreground : Color.accent
+    color: t.tile.hasCursor ? t.menu.foreground : Commons.Color.accent
     antialiasing: true
   }
 
@@ -56,7 +57,7 @@ Item {
     anchors.verticalCenter: parent.verticalCenter
     textFormat: Text.PlainText
     text: "■".repeat(Math.min(3, t.windows))
-    color: Color.accent
+    color: Commons.Color.accent
     font.family: t.menu.fontFamily
     font.pixelSize: t.menu.scaledFont(Style.font.caption) * 0.7
   }

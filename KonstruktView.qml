@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import qs.Commons
+import qs.Commons as Commons
 import "Konstrukt.js" as Konstrukt
 import "Tabs.js" as Tabs
 import "KeySheet.js" as KeySheet
@@ -34,7 +35,7 @@ Item {
   // wheel, so every theme gets its own set. Shape carries the kind too, so
   // colour is never the only difference.
   function kindColor(kind) {
-    var a = Color.accent
+    var a = Commons.Color.accent
     function turn(deg, light) {
       return Qt.hsla((a.hslHue + deg / 360 + 1) % 1, Math.min(1, a.hslSaturation * 0.9), light, 1)
     }
@@ -284,7 +285,7 @@ Item {
     y: query.y + Style.space(4)
     width: Math.max(2, Style.space(3))
     height: query.height - Style.space(8)
-    color: Color.accent
+    color: Commons.Color.accent
   }
 
   Text {
@@ -293,7 +294,7 @@ Item {
     textFormat: Text.PlainText
     text: kon.menu.positionHint || (kon.sheet ? kon.countText("views.groups", KeySheet.CHEATSHEET.length)
       : kon.sys ? kon.countText("views.categories", kon.menu.systemCategories.length) : kon.countText("views.shapes", kon.shownCount))
-    color: Color.accent
+    color: Commons.Color.accent
     opacity: 0.8
     font.family: kon.menu.fontFamily
     font.pixelSize: kon.menu.scaledFont(Style.font.caption)
@@ -310,7 +311,7 @@ Item {
     activeTab: kon.menu.activeTab
     fontFamily: kon.menu.fontFamily
     foreground: kon.ink
-    accent: Color.accent
+    accent: Commons.Color.accent
     fontSize: kon.menu.scaledFont(Style.font.body)
     anim: kon.menu.tabAnim
     tabStyle: "word"
@@ -478,9 +479,9 @@ Item {
       y: stop ? stop.y : 0
       height: stop ? stop.height : 0
       radius: kon.menu.rowRadius
-      color: Util.alpha(Color.accent, 0.14)
+      color: Util.alpha(Commons.Color.accent, 0.14)
       Behavior on y { enabled: kon.settled; NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
-      Rectangle { width: Math.max(3, Style.space(3)); y: Style.space(9); height: Math.max(0, parent.height - Style.space(18)); radius: width / 2; color: Color.accent }
+      Rectangle { width: Math.max(3, Style.space(3)); y: Style.space(9); height: Math.max(0, parent.height - Style.space(18)); radius: width / 2; color: Commons.Color.accent }
     }
 
     delegate: ResultRow { menu: kon.menu }
@@ -568,7 +569,7 @@ Item {
         rotation: Math.atan2(y2 - slot.rowY, x2 - x1) * 180 / Math.PI
         transformOrigin: Item.Left
         antialiasing: true
-        color: slot.selected ? Color.accent : Util.alpha(kon.ink, 0.16)
+        color: slot.selected ? Commons.Color.accent : Util.alpha(kon.ink, 0.16)
         opacity: piece.scale
       }
 
@@ -578,7 +579,7 @@ Item {
         y: slot.rowY - 2
         width: 4
         height: 4
-        color: slot.selected ? Color.accent : Util.alpha(kon.ink, 0.3)
+        color: slot.selected ? Commons.Color.accent : Util.alpha(kon.ink, 0.3)
       }
 
       Item {
@@ -643,7 +644,7 @@ Item {
           height: parent.height + Style.space(16)
           color: "transparent"
           border.width: Math.max(2, Style.space(2))
-          border.color: Color.accent
+          border.color: Commons.Color.accent
         }
       }
 
@@ -657,7 +658,7 @@ Item {
         height: readout.implicitHeight + Style.space(6)
         color: kon.menu.background
         border.width: 1
-        border.color: Util.alpha(Color.accent, 0.5)
+        border.color: Util.alpha(Commons.Color.accent, 0.5)
       }
 
       Text {
@@ -766,7 +767,7 @@ Item {
               Text {
                 textFormat: Text.PlainText
                 text: "#" + String(group.index + 1).padStart(2, "0") + " · " + kon.countText("views.keyCount", group.modelData.keys.length)
-                color: Color.accent
+                color: Commons.Color.accent
                 opacity: 0.8
                 font.family: kon.menu.fontFamily
                 font.pixelSize: kon.menu.scaledFont(Style.font.caption)
@@ -855,7 +856,7 @@ Item {
         height: parent.height + Style.space(16)
         color: "transparent"
         border.width: Math.max(2, Style.space(2))
-        border.color: kon.leftPane ? Color.accent : Util.alpha(Color.accent, 0.45)
+        border.color: kon.leftPane ? Commons.Color.accent : Util.alpha(Commons.Color.accent, 0.45)
       }
       Text {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -876,7 +877,7 @@ Item {
         y: parent.height + Style.space(14) + kon.menu.scaledFont(Style.font.caption) * 1.6
         textFormat: Text.PlainText
         text: hint.toLowerCase()
-        color: Color.accent
+        color: Commons.Color.accent
         opacity: 0.8
         font.family: kon.menu.fontFamily
         font.pixelSize: kon.menu.scaledFont(Style.font.caption)
@@ -910,7 +911,7 @@ Item {
       y: hub.y + ringR * Math.sin(angle) - height / 2
       color: entry.current ? kon.ink : Util.alpha(kon.ink, 0.5)
       border.width: entry.current ? 2 : 0
-      border.color: Color.accent
+      border.color: Commons.Color.accent
       Behavior on x { enabled: kon.settled; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
       Behavior on y { enabled: kon.settled; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
     }

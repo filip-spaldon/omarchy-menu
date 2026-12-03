@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 
 // An app in the Axis look's grid: an icon and its name in spaced capitals,
 // no box. The grid's rows move through the horizontal line (AxisView.qml);
@@ -58,7 +59,7 @@ Item {
     y: name.y + name.contentHeight + Style.space(5)
     width: Math.min(name.contentWidth, name.width)
     height: Math.max(2, Style.spacing.hairline * 2)
-    color: Color.accent
+    color: Commons.Color.accent
   }
 
   // Pinned, shown outside the pinned strip: the thumbtack, as on the card.

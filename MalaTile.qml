@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 
 // An app in the Mala look's grid: a small icon and its name, a word among
 // words. No box; icon and name are dimmed and the selected one is in full ink
@@ -16,7 +17,7 @@ Item {
     visible: t.tile.hasCursor
     textFormat: Text.PlainText
     text: "●"
-    color: Color.accent
+    color: Commons.Color.accent
     font.family: t.menu.fontFamily
     font.pixelSize: t.menu.scaledFont(Style.font.caption)
     width: Style.space(16)
@@ -59,7 +60,7 @@ Item {
     y: label.y
     textFormat: Text.PlainText
     text: String(t.windows)
-    color: Color.accent
+    color: Commons.Color.accent
     opacity: 0.8
     font.family: t.menu.fontFamily
     font.pixelSize: t.menu.scaledFont(Style.font.caption)

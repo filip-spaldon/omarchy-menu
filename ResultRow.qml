@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Windows.js" as Windows
 import "Clipboard.js" as Clipboard
@@ -279,7 +280,7 @@ BorderSurface {
         // spaced capitals, Konstrukt's spaced lowercase readout.
         text: row.menu.shortcutCase === "upper" ? row.shortcutHint.toUpperCase()
           : row.menu.shortcutCase === "lower" ? row.shortcutHint.toLowerCase() : row.shortcutHint
-        color: row.hasCursor ? row.menu.selectionText : (row.menu.shortcutAccent ? Color.accent : row.menu.foreground)
+        color: row.hasCursor ? row.menu.selectionText : (row.menu.shortcutAccent ? Commons.Color.accent : row.menu.foreground)
         font.family: row.menu.fontFamily
         font.pixelSize: row.menu.scaledFont(Style.font.caption)
         font.letterSpacing: row.menu.shortcutSpacing

@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // The AI answer: status chip (agent, model, effort, state), the streaming
@@ -17,14 +18,14 @@ Item {
     height: aiChipLabel.implicitHeight + Style.space(10)
     width: aiChipLabel.implicitWidth + Style.space(18)
     radius: height / 2
-    color: panel.ai.aiSession && panel.ai.aiSession.state === "error" ? Util.alpha(Color.urgent, 0.18) : Util.alpha(Color.accent, 0.22)
+    color: panel.ai.aiSession && panel.ai.aiSession.state === "error" ? Util.alpha(Commons.Color.urgent, 0.18) : Util.alpha(Commons.Color.accent, 0.22)
 
     Text {
       id: aiChipLabel
       anchors.centerIn: parent
       textFormat: Text.PlainText
       text: panel.ai.aiChipText()
-      color: panel.ai.aiSession && panel.ai.aiSession.state === "error" ? Color.urgent : Color.accent
+      color: panel.ai.aiSession && panel.ai.aiSession.state === "error" ? Commons.Color.urgent : Commons.Color.accent
       font.family: panel.menu.fontFamily
       font.pixelSize: panel.menu.scaledFont(Style.font.body)
     }
@@ -92,7 +93,7 @@ Item {
         wrapMode: Text.Wrap
         color: (panel.ai.aiSession && panel.ai.aiSession.state === "error"
                 && (!panel.ai.aiSession.displayedText || panel.ai.aiSession.displayedText.length === 0))
-          ? Color.urgent : panel.menu.foreground
+          ? Commons.Color.urgent : panel.menu.foreground
         font.family: panel.menu.fontFamily
         font.pixelSize: panel.menu.scaledFont(Style.font.body)
       }
