@@ -2302,5 +2302,91 @@ assert(require("fs").existsSync(path.join(root, "AxisView.qml")), "Axis's view")
   assert(/if \(Konstrukt\.sameMap\(out, kon\.rowY\)\) return/.test(view), "unchanged row middles leave the connectors alone")
 }
 
+// Omarchy 4.6: Keybindings summons this menu again (issue #18), `alt:`
+// stand-ins, snapshots, keybinding records, Hyprland 0.57 binds, ranking.
+{
+  const fs = require("fs")
+  const menuQml = fs.readFileSync(path.join(root, "Menu.qml"), "utf8")
+  const runAction = menuQml.slice(menuQml.indexOf("function runAction("), menuQml.indexOf("function rowHeightForDetail("))
+  assert(/root\.isOwnMenu\(summon\.id\)[\s\S]*root\.open\(summon\.payload\)[\s\S]*return/.test(runAction), "a row summoning this menu opens it in-process (#18)")
+  assert(runAction.indexOf("isOwnMenu") < runAction.indexOf("root.shell.summon("), "the own-menu check runs before the shell summon")
+  assert(/function isOwnMenu\(id\) \{\s*return id === "omarchy\.menu" \|\| id === "omarchy-menu-omni"/.test(menuQml), "both the slot id and Omni's id count as this menu")
+  assert(/if \(root\.openDepth >= 3\)[\s\S]*?return[\s\S]*?root\.openDepth \+= 1\s*try \{ root\.openPayload\(payloadJson\) \} finally \{ root\.openDepth -= 1 \}/.test(menuQml), "open() stops a nested loop instead of overflowing the stack")
+  assert(/payload\.mode === "keybindings"\) \{\s*root\.openKeybindings\(\)/.test(menuQml), "keybindings mode opens the keybindings list")
+  assert(/dmenuActive: mode === "select" \|\| mode === "input" \|\| mode === "keybindings"/.test(menuQml), "keybindings mode draws as a picker")
+  assert(/"omarchy-menu-keybindings", "--dispatch", bound\.dispatcher, bound\.arg/.test(menuQml), "Enter on a keybinding dispatches it")
+
+  // The shipped 4.6 row resolves to the own-menu summon.
+  const summon = MenuModel.summonAction("omarchy-shell shell summon omarchy.menu '{\"mode\":\"keybindings\"}'")
+  eq(summon, { id: "omarchy.menu", payload: "{\"mode\":\"keybindings\"}" }, "the 4.6 Keybindings action is a summon of omarchy.menu")
+
+  const records = MenuModel.parseKeybindingsRecords(
+    "SUPER + K        → Keybindings\tlua\thl.dsp.global(\"omarchy:menu.learn.keybindings\")\n"
+    + "SUPER + RETURN   → Terminal\texec\tomarchy-launch-terminal\n\nplain line\n"
+    + "SUPER + T        → Tabbed\texec\tfoo\tbar\n")
+  eq(records.options.length, 4, "every non-empty record is an option")
+  eq(records.entries[1], { label: "SUPER + RETURN   → Terminal", dispatcher: "exec", arg: "omarchy-launch-terminal" }, "a record splits into label, dispatcher and arg")
+  eq(records.entries[2], { label: "plain line", dispatcher: "", arg: "" }, "a record without tabs has nothing to dispatch")
+  eq(records.entries[3].arg, "foo\tbar", "tabs inside the arg are kept")
+  eq(MenuModel.parseKeybindingsRecords("a\u0007b\tlua\tx").entries[0].label.indexOf("\u0007"), -1, "control characters are dropped from labels")
+  eq(MenuModel.highlight("SUPER + K    → Keybindings", "keyb", "<b>", "</b>"), "SUPER + K &nbsp;&nbsp;&nbsp;→ <b>Keyb</b>indings", "a highlighted label keeps its column padding")
+  eq(MenuModel.highlight("a  <b> c", "c", "[", "]"), "a &nbsp;&lt;b&gt; [c]", "padding is kept on the escaping path too")
+
+  const altItems = {}
+  ;[["system", ""], ["system.reboot", "systemctl reboot"], ["system.firmware", "omarchy-system firmware"], ["system.sub", ""]].forEach(([id, action]) => {
+    altItems[id] = MenuModel.normalizeItem(id, Object.assign({ label: id }, action ? { action } : {}, id === "system.reboot" ? { alt: "system.firmware" } : {}, id === "system.firmware" ? { when: "true", disabled: "false" } : {}))
+  })
+  eq(altItems["system.reboot"].alt, "system.firmware", "normalizeItem keeps alt")
+  eq(MenuModel.normalizeItem("x", { label: "x" }).alt, "", "alt defaults to empty")
+  eq(MenuModel.altVariant(altItems, {}, {}, altItems["system.reboot"]).id, "system.firmware", "the stand-in is found")
+  eq(MenuModel.altVariant(altItems, { "system.firmware": false }, {}, altItems["system.reboot"]), null, "a stand-in whose when fails is ignored")
+  eq(MenuModel.altVariant(altItems, {}, { "system.firmware": true }, altItems["system.reboot"]), null, "a disabled stand-in is ignored")
+  eq(MenuModel.altVariantIds(altItems, Object.keys(altItems)), { "system.firmware": true }, "only stand-ins leave the list")
+  altItems["system.reboot"].alt = "system.sub"
+  eq(MenuModel.altVariantIds(altItems, Object.keys(altItems)), {}, "a submenu never stands in")
+  assert(/if \(altVariants\[child\.id\]\) continue/.test(menuQml) && /root\.altHeld \? root\.altVariantFor\(child\)/.test(menuQml), "System lists the stand-in only in place of its row, while Alt is held")
+
+  eq(MenuModel.snapshotTitleParts("Snapshot 12 (before update · 2026-12-05 10:00)"), ["Snapshot 12", "2026-12-05 10:00 · before update"], "a snapshot title splits into label and detail")
+  eq(MenuModel.snapshotTitleParts("Snapshot 3 (2026-12-01)"), ["Snapshot 3", "2026-12-01"], "a title with no description")
+  eq(MenuModel.snapshotTitleParts("Something else"), ["Something else", ""], "other titles stay whole")
+  assert(/"snapshots": \{\s*script: "\[\[ \$\(omarchy-boot-backend\) == systemd-boot \]\] \|\| exit 0;/.test(menuQml), "the snapshots provider exists and only lists on systemd-boot")
+  assert(MenuModel.guardReaders.indexOf("omarchy-boot-backend") >= 0 && MenuModel.guardReaders.indexOf("omarchy-dock visibility") >= 0, "4.6's guard readers are batched")
+
+  // Ranking: an app's word prefix, and the shallower entry within a tier.
+  const rank = {}
+  ;[["setup", { label: "Setup" }], ["setup.chrome", { label: "Chrome", action: "x" }], ["system", { label: "System" }], ["system.about", { label: "About", action: "a" }],
+    ["appearance", { label: "Appearance" }], ["appearance.branding", { label: "Branding" }], ["appearance.branding.about", { label: "About", action: "b" }]]
+    .forEach(([id, raw], i) => { rank[id] = Object.assign(MenuModel.normalizeItem(id, raw), { order: i }) })
+  const chrome = Object.assign(MenuModel.normalizeItem("google-chrome", { label: "Google Chrome", action: "c" }), { kind: "app", parent: "apps", order: 99 })
+  assert(MenuModel.searchScore(rank, chrome, "chro") < MenuModel.searchScore(rank, rank["setup.chrome"], "chro"), "\"chro\" ranks Google Chrome above Setup > Chrome")
+  assert(MenuModel.searchScore(rank, rank["system.about"], "abou") < MenuModel.searchScore(rank, rank["appearance.branding.about"], "abou"), "\"abou\" finds System > About first")
+  assert(/MenuModel\.SEARCH_TIER \* 100/.test(menuQml), "path matches stay after every direct match")
+
+  // Hyprland 0.57: Lua binds report HL.Dispatcher(...) and a reference.
+  eq(["__lua", "HL.Dispatcher(global)", "HL.Dispatcher(exec_cmd)", "function: 0x55aa", "exec", "HL.Dispatcher(a b)"].map(SystemShortcuts.isLuaDispatcher),
+    [true, true, true, true, false, false], "Lua dispatchers of 0.56 and 0.57 are recognised")
+  const b057 = SystemShortcuts.parseBindings(JSON.stringify([
+    { modmask: 68, key: "L", dispatcher: "HL.Dispatcher(exec_cmd)", arg: "32", description: "Lock system", locked: false },
+    { modmask: 64, key: "K", dispatcher: "HL.Dispatcher(global)", arg: "386", description: "Keybindings", locked: false }]))
+  eq(SystemShortcuts.hintFor(b057, "system.lock", "action", "omarchy-system-lock"), "Super+Ctrl+L", "0.57 Lua binds still give the stock hint")
+  eq(SystemShortcuts.hintFor(b057, "learn.keybindings", "action", "omarchy-shell shell summon omarchy.menu '{\"mode\":\"keybindings\"}'"), "Super+K", "4.6's Keybindings row gets its hint")
+  eq(SystemShortcuts.hintFor(b057, "learn.keybindings", "action", "omarchy-menu-keybindings"), "Super+K", "4.5's Keybindings row still does")
+  eq(SystemShortcuts.recordChord("SUPER SHIFT CTRL + SPACE"), "Super+Ctrl+Shift+Space", "a record chord in bindingChord's order")
+  eq(SystemShortcuts.recordChord("PRINT"), "Print", "a bare key")
+  eq(SystemShortcuts.recordChord("SUPER + code:20"), "", "a keycode chord is skipped")
+  const rec = SystemShortcuts.parseRecords(
+    "SUPER CTRL + I     → Toggle idle\texec\tomarchy-toggle-idle\n"
+    + "SUPER + ESCAPE     → System menu\tlua\thl.dsp.global(\"omarchy:menu.system\")\n"
+    + "SUPER + ESCAPE     → Display off when locked\texec\tlockscreen-key display-off\n"
+    + "PRINT              → Screenshot\texec\tomarchy-capture-screenshot\n"
+    + "SUPER CTRL ALT + C → Screenshot\texec\tomarchy-capture-screenshot\n"
+    + "SUPER + X          → One\texec\tone\nSUPER + X          → Two\texec\ttwo\n")
+  eq(rec.exec["omarchy-toggle-idle"], "Super+Ctrl+I", "exec records map a command to its chord")
+  eq(rec.exec["omarchy-capture-screenshot"], "Print", "the shortest chord wins")
+  eq(rec.exec["one"] === undefined && rec.exec["two"] === undefined, true, "a chord bound to two commands names neither")
+  eq(SystemShortcuts.hintFor(b057, "x", "action", "omarchy-toggle-idle", rec), "Super+Ctrl+I", "records fill in exec hints 0.57 no longer reports")
+  eq(SystemShortcuts.hintFor(b057, "x", "action", "omarchy-toggle-idle"), "", "without records there is no exec hint")
+}
+
 console.log(pass + " passed, " + fail + " failed")
 if (fail > 0) process.exit(1)

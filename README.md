@@ -62,6 +62,11 @@ searches the menu tree; a query can name the whole path, so `update omarchy`
 selects Update › Omarchy. Ctrl+Up/Down jumps between matches. If no system
 entry matches, the tab shows instant answers such as the calculator.
 
+On Omarchy 4.6, holding Alt also swaps a row for its stand-in where the menu
+defines one: System › Reboot becomes Reboot to BIOS, and Enter or a click runs
+it. Learn › Keybindings (`Super+K`) opens every Hyprland binding as a
+searchable list; Enter runs the selected binding.
+
 ![System categories and actions](docs/media/system.png)
 
 Windows lists every open window with its app icon, title, app name and

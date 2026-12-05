@@ -4,6 +4,7 @@
   "common.uninstall": "Désinstaller",
   "common.uninstallConfirm": "Voulez-vous désinstaller %1 ?",
   "menu.inputPrompt": "Saisie",
+  "menu.keybindings": "Raccourcis clavier",
   "menu.nothingHere": "Rien pour l’instant",
   "menu.powerProfileBalanced": "équilibré",
   "menu.powerProfilePerformance": "performance",

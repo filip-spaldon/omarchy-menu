@@ -48,9 +48,25 @@ Item {
   // `omarchy-shell shell summon omarchy.menu ...` and close() when hidden.
   property string pendingInitialMenu: "root"
 
+  // How deep open() is nested. A row's action may summon this menu again
+  // (Omarchy 4.6's Keybindings row does); runAction hands that straight back
+  // to open(), and anything that still loops stops here instead of
+  // overflowing the stack and freezing the shell.
+  property int openDepth: 0
+
   function open(payloadJson) {
+    if (root.openDepth >= 3) {
+      console.warn("omarchy-menu-omni: ignoring a nested open: " + String(payloadJson || "").slice(0, 120))
+      return
+    }
+    root.openDepth += 1
+    try { root.openPayload(payloadJson) } finally { root.openDepth -= 1 }
+  }
+
+  function openPayload(payloadJson) {
     var payload = ({})
     try { payload = JSON.parse(payloadJson || "{}") } catch (e) { payload = ({}) }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) payload = ({})
 
     // Re-read here rather than watching the files: a live edit still lands
     // without restarting the shell, and an unchanged file is compared and
@@ -59,7 +75,9 @@ Item {
 
     if (payload.fontFamily) root.fontFamily = payload.fontFamily
 
-    if (payload.mode === "select" || payload.mode === "input") {
+    if (payload.mode === "keybindings") {
+      root.openKeybindings()
+    } else if (payload.mode === "select" || payload.mode === "input") {
       root.openDmenu(payload)
     } else {
       root.openRoute(payload.initialMenu || payload.menu || "root")
@@ -116,7 +134,7 @@ Item {
   property string userMenuRaw: ""
   property bool opened: false
   property string mode: "menu"
-  readonly property bool dmenuActive: mode === "select" || mode === "input"
+  readonly property bool dmenuActive: mode === "select" || mode === "input" || mode === "keybindings"
   property string dmenuPrompt: ""
   property var dmenuOptions: []
   property bool dmenuMultiple: false
@@ -213,8 +231,16 @@ Item {
   property int systemMatchIndex: 0
   readonly property bool systemTwoPane: root.tabsActive && root.activeTab === "system" && !aiCtl.isAiMode && !root.commandMode
     && (!root.filterText.trim() || root.systemMatches.length > 0)
+  // System > Snapshots lists "Snapshot 12" with its date and description
+  // under it, browsing or not.
+  readonly property bool snapshotMenuOpen: root.mode === "menu" && !!root.items[root.activeMenu]
+    && root.items[root.activeMenu].provider === "snapshots"
   readonly property bool systemShortcutsNeeded: root.opened && root.tabsActive && root.activeTab === "system"
   property var systemBindings: null
+  // What `omarchy-menu-keybindings --records` says each exec bind runs.
+  // Hyprland 0.57 reports a Lua bind's command only as a reference, so the
+  // System hints match commands from here (SystemShortcuts.parseRecords).
+  property var systemRecords: null
   onSystemShortcutsNeededChanged: {
     root.systemBindings = null
     if (root.systemShortcutsNeeded) root.refreshSystemBindings()
@@ -230,7 +256,7 @@ Item {
   }
 
   function systemShortcutHint(itemId, kind, action) {
-    return root.systemTwoPane ? SystemShortcuts.hintFor(root.systemBindings, itemId, kind, action) : ""
+    return root.systemTwoPane ? SystemShortcuts.hintFor(root.systemBindings, itemId, kind, action, root.systemRecords) : ""
   }
 
   Process {
@@ -824,6 +850,7 @@ Item {
   // (the tabs show their Ctrl+1…9 numbers while it is), the "?" key sheet is
   // open, and the All tab's per-section totals before the cap (tab counts).
   property bool altHeld: false
+  onAltHeldChanged: if (root.opened && root.activeMenuHasAltVariant()) root.rebuildDisplay(true)
   property bool ctrlHeld: false
   property bool cheatOpen: false
   property var allSectionTotals: ({})
@@ -918,7 +945,7 @@ Item {
     && (root.activeTab === "files" || root.activeTab === "folders")
   // What an empty result list says instead ("No matches for …"), or "" while
   // there are rows. The card and the full-screen views draw the same words.
-  readonly property string emptyText: displayModel.count > 0 || root.mode === "input" || aiCtl.isAiMode || root.systemTwoPane ? ""
+  readonly property string emptyText: displayModel.count > 0 || root.mode === "input" || root.keybindingsLoading || aiCtl.isAiMode || root.systemTwoPane ? ""
     : root.commandMode ? root.tr("empty.noAnswer").arg(root.answerQuery)
     : fileCtl.fileSearching ? root.tr("empty.searching")
     : root.activeTab === "clipboard" && root.tabsActive && clipboardCtl.emptyText() ? clipboardCtl.emptyText()
@@ -1124,6 +1151,14 @@ Item {
     if (!command) return
 
     var summon = MenuModel.summonAction(command)
+    // This menu summoning itself (Omarchy 4.6: Learn > Keybindings opens
+    // `omarchy.menu` in keybindings mode) is opened here. Through the shell
+    // it would come back while the summon that opened the row is still
+    // queued, and the shell replays the whole queue: the row again, forever.
+    if (summon && root.isOwnMenu(summon.id)) {
+      root.open(summon.payload)
+      return
+    }
     // A third-party menu gets a scoped shell API that may not offer summon().
     if (summon && root.shell && typeof root.shell.summon === "function" && root.shell.summon(summon.id, summon.payload)) return
 
@@ -1144,7 +1179,7 @@ Item {
   // (where the folder is half the answer), otherwise only while searching.
   function showsDetail(kind, detail) {
     if (!detail) return false
-    if (root.filterText || root.dmenuActive) return true
+    if (root.filterText || root.dmenuActive || root.snapshotMenuOpen) return true
     return kind === "file" || kind === "folder" || root.activeTab === "files" || root.activeTab === "folders"
       || root.activeTab === "windows" || root.activeTab === "clipboard"
   }
@@ -1427,6 +1462,16 @@ Item {
       volatile: true,
       actionFor: function(value) { return "omarchy-kernel set " + Util.shellQuote(value) }
     },
+    // systemd-boot's snapshot entries, newest first, as omarchy-boot-sync
+    // published them. Picking one boots it once; it can be restored from there.
+    // On Limine, omarchy-snapshot list asks sudo for snapper's table, which a
+    // menu has no terminal for. (Omarchy 4.6.)
+    "snapshots": {
+      script: "[[ $(omarchy-boot-backend) == systemd-boot ]] || exit 0; omarchy-snapshot list 2>/dev/null | while IFS=$'\\t' read -r n title; do [[ -z $n ]] && continue; printf '%s\\t%s\\t\\n' \"$title\" \"$n\"; done",
+      icon: "\udb80\udc6f",
+      volatile: true,
+      actionFor: function(value) { return "omarchy-launch-floating-terminal-with-presentation omarchy-snapshot boot " + Util.shellQuote(value) }
+    },
     // Rows carry a fourth field (the English name) so searching "danish"
     // finds the row labeled with its native name; mergeProviderRows turns
     // it into an alias.
@@ -1666,7 +1711,10 @@ Item {
       if (!line) continue
       var parts = line.split("\t")
       var rawLabel = parts[0] || ""
-      var label = spec.labelFor ? spec.labelFor(rawLabel) : rawLabel
+      // A snapshot's title splits into "Snapshot 12" and its date and
+      // description, shown on the line under it.
+      var titleParts = providerKey === "snapshots" ? MenuModel.snapshotTitleParts(rawLabel) : [rawLabel, ""]
+      var label = spec.labelFor ? spec.labelFor(titleParts[0]) : titleParts[0]
       var value = parts[1] || parts[0] || ""
       var current = parts[2] || ""
       if (!label) continue
@@ -1685,11 +1733,12 @@ Item {
         label: label,
         title: "",
         target: "",
-        description: "",
+        description: titleParts[1],
+        snapshotTitle: providerKey === "snapshots" ? rawLabel : "",
         action: spec.actionFor(value),
         provider: "",
         aliases: [],
-        searchTerms: (parts[3] ? [parts[3]] : []).concat(label !== rawLabel ? [rawLabel] : []),
+        searchTerms: (parts[3] ? [parts[3]] : []).concat(label !== rawLabel && providerKey !== "snapshots" ? [rawLabel] : []),
         when: "",
         checked: "",
         disabled: "",
@@ -2384,7 +2433,7 @@ Item {
         // entry matched itself, after every direct match.
         var ownTerms = MenuModel.pathMatchTerms(root.items, entry, query, root.isVisible(entry))
         if (ownTerms === null) continue
-        score = root.searchScore(entry, ownTerms) + 100000000
+        score = root.searchScore(entry, ownTerms) + MenuModel.SEARCH_TIER * 100
       }
 
       var row = root.displayRow(entry, root.parentPathFor(entry.id), score)
@@ -2425,14 +2474,35 @@ Item {
       return rows
     }
 
+    // An Alt stand-in (Omarchy 4.6 `alt:`) shows in place of its row while
+    // Alt is held, never beside it; Enter or a click then runs it.
+    var altVariants = MenuModel.altVariantIds(root.items, root.itemOrder)
     for (var j = 0; j < root.itemOrder.length; j++) {
       var child = root.item(root.itemOrder[j])
       if (!child || child.parent !== active) continue
+      if (altVariants[child.id]) continue
       if (root.hiddenFromList(child) || root.isAppEntry(child)) continue
       if (!root.isVisible(child)) continue
-      rows.push(root.displayRow(child, child.description, child.order))
+      var variant = root.altHeld ? root.altVariantFor(child) : null
+      rows.push(variant ? root.displayRow(variant, variant.description, child.order)
+                        : root.displayRow(child, child.description, child.order))
     }
     return rows
+  }
+
+  function altVariantFor(entry) {
+    return MenuModel.altVariant(root.items, root.whenResults, root.disabledResults, entry)
+  }
+
+  // Whether the rows on show have an Alt stand-in, so holding Alt only
+  // rebuilds the list when something in it changes.
+  function activeMenuHasAltVariant() {
+    if (root.mode !== "menu" || root.activeTab !== "system" || root.filterText.trim()) return false
+    for (var i = 0; i < root.itemOrder.length; i++) {
+      var entry = root.item(root.itemOrder[i])
+      if (entry && entry.parent === root.activeMenu && entry.alt && root.altVariantFor(entry)) return true
+    }
+    return false
   }
 
   // The Apps tab: every application, alphabetical, or the matches for the
@@ -2904,6 +2974,17 @@ Item {
       }
       if (index < 0 || index >= displayModel.count) return
       var picked = displayModel.get(index)
+      // A keybinding runs what it is bound to, as omarchy-menu-keybindings
+      // --dispatch does for the stock menu.
+      if (root.mode === "keybindings") {
+        var bound = root.keybindingsEntries[Number(String(picked.itemId).substring(6))]
+        applySerial = requestSerial
+        opened = false
+        filterText = ""
+        if (bound && bound.dispatcher)
+          Util.execArgv(["omarchy-menu-keybindings", "--dispatch", bound.dispatcher, bound.arg])
+        return
+      }
       if (root.dmenuMultiple) {
         if (picked.itemId === "dmenu.apply") {
           root.applyDmenuSelection(JSON.stringify(MenuModel.dmenuSelections(root.dmenuOptions, root.dmenuSelected)))
@@ -2995,7 +3076,17 @@ Item {
     root.deleteConfirmOpen = false
     root.deleteTarget = null
     if (!target) return
-    root.cancel()
+    // With the shared app library (Omarchy 4.6) the menu stays open: the app
+    // drops out of the list once it is gone, and only an uninstall that needs
+    // a terminal closes it (onRemovalNeedsTerminal). Without it the removal
+    // runs on its own, and the menu gets out of its way.
+    if (root.appLibrary) {
+      deleteConfirm.selectedIndex = 1
+      root.disarmPointer()
+      Qt.callLater(function() { keyCatcher.forceActiveFocus() })
+    } else {
+      root.cancel()
+    }
     root.removeApp(target.appId, target.label)
   }
 
@@ -3162,6 +3253,134 @@ Item {
 
     panel.primeFocus()
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
+  }
+
+  // ------------------------------------------------------ keybindings mode
+  // Omarchy 4.6 opens Learn > Keybindings as this menu in keybindings mode:
+  // every Hyprland binding, searchable, and Enter runs it. The records come
+  // from `omarchy-menu-keybindings --records` and are kept warm, so SUPER+K
+  // opens on the first frame; they are read again when Hyprland reloads its
+  // config or switches layout, and when the language changes.
+  property string keybindingsRaw: ""
+  property var keybindingsEntries: []
+  property var keybindingsOptions: []
+  property bool keybindingsLoaded: false
+  property bool keybindingsRefreshPending: false
+  readonly property bool keybindingsLoading: root.mode === "keybindings" && !root.keybindingsLoaded
+
+  // The id this menu answers to: the slot (`omarchy.menu`) or its own.
+  function isOwnMenu(id) {
+    return id === "omarchy.menu" || id === "omarchy-menu-omni"
+  }
+
+  function keybindingsTitle() {
+    var entry = root.item("learn.keybindings")
+    return (entry && entry.label) ? entry.label : root.tr("menu.keybindings", "Keybindings")
+  }
+
+  function refreshKeybindings() {
+    if (keybindingsProc.running) {
+      root.keybindingsRefreshPending = true
+      return
+    }
+    root.keybindingsRefreshPending = false
+    keybindingsProc.command = root.boundedCommand("omarchy-menu-keybindings --records 2>/dev/null", 15, 1048576)
+    keybindingsProc.running = true
+  }
+
+  function openKeybindings() {
+    requestSerial += 1
+    mode = "keybindings"
+    dmenuPrompt = root.keybindingsTitle()
+    dmenuOptions = root.keybindingsOptions
+    dmenuMultiple = false
+    dmenuOnChange = []
+    dmenuChangeKey = ""
+    dmenuSelected = []
+    dmenuSaved = []
+    selectionFile = ""
+    doneFile = ""
+    requestActive = false
+    dmenuWidth = 800
+    dmenuMaxHeight = 500
+    activeMenu = "root"
+    navStack = []
+    filterText = ""
+    selectedIndex = 0
+    cursorActive = true
+    root.disarmPointer()
+    panel.cardTop = -1
+    panel.maxRowsHeight = -1
+    root.followFocusedMonitor()
+    opened = true
+    rebuildDisplay()
+    keybindingsPreloadTimer.stop()
+    root.refreshKeybindings()
+
+    panel.primeFocus()
+    Qt.callLater(function() { keyCatcher.forceActiveFocus() })
+  }
+
+  Process {
+    id: keybindingsProc
+    stdout: StdioCollector { id: keybindingsOut; waitForEnd: true }
+    onExited: function(exitCode, exitStatus) {
+      var text = keybindingsOut.text || ""
+      if (exitCode === 0 && !exitStatus && text.length > 0) {
+        var firstLoad = !root.keybindingsLoaded
+        if (text !== root.keybindingsRaw) {
+          var parsed = MenuModel.parseKeybindingsRecords(text)
+          root.keybindingsRaw = text
+          root.keybindingsEntries = parsed.entries
+          root.keybindingsOptions = parsed.options
+          root.keybindingsLoaded = true
+          root.systemRecords = SystemShortcuts.parseRecords(text)
+          if (root.opened && root.mode === "keybindings") {
+            if (firstLoad) {
+              panel.cardTop = -1
+              panel.maxRowsHeight = -1
+            }
+            root.dmenuOptions = root.keybindingsOptions
+            root.rebuildDisplay(true)
+          }
+        } else if (firstLoad) {
+          root.keybindingsLoaded = true
+        }
+      } else if (root.mode === "keybindings" && !root.keybindingsLoaded) {
+        // Nothing came back: say so rather than spin forever.
+        root.keybindingsLoaded = true
+        if (root.opened) root.rebuildDisplay()
+      }
+      if (root.keybindingsRefreshPending) Qt.callLater(root.refreshKeybindings)
+    }
+  }
+
+  Timer {
+    id: keybindingsPreloadTimer
+    interval: 1000
+    running: true
+    onTriggered: root.refreshKeybindings()
+  }
+
+  Timer {
+    id: keybindingsRefreshTimer
+    interval: 250
+    onTriggered: root.refreshKeybindings()
+  }
+
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) {
+      if (!event || !event.name) return
+      var name = String(event.name)
+      if (name === "configreloaded" || name.indexOf("activelayout") !== -1)
+        keybindingsRefreshTimer.restart()
+    }
+  }
+
+  onLanguageChanged: {
+    keybindingsPreloadTimer.stop()
+    keybindingsRefreshTimer.restart()
   }
 
   // Every Text in this file sets `textFormat: Text.PlainText`. The rows show
@@ -3537,6 +3756,10 @@ Item {
 
   Connections {
     target: root.appLibrary
+    ignoreUnknownSignals: true
+    function onRemovalNeedsTerminal() {
+      if (root.opened) root.cancel()
+    }
     function onAppsChanged() {
       if (root.providersLoaded["apps"]) root.mergeAppRows()
     }

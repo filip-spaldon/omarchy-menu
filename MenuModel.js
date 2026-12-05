@@ -137,17 +137,23 @@ function highlight(text, query, open, close) {
     var at = s.toLowerCase().indexOf(word)
     if (at < 0) return ""
     var end = at + word.length
-    return s.slice(0, at) + open + s.slice(at, end) + close + s.slice(end)
+    return keepSpaces(s.slice(0, at)) + open + keepSpaces(s.slice(at, end)) + close + keepSpaces(s.slice(end))
   }
   var spans = matchSpans(text, query)
   if (spans.length === 0) return ""
   var out = ""
   var pos = 0
   for (var i = 0; i < spans.length; i++) {
-    out += escapeHtml(s.slice(pos, spans[i][0])) + open + escapeHtml(s.slice(spans[i][0], spans[i][1])) + close
+    out += keepSpaces(escapeHtml(s.slice(pos, spans[i][0]))) + open + keepSpaces(escapeHtml(s.slice(spans[i][0], spans[i][1]))) + close
     pos = spans[i][1]
   }
-  return out + escapeHtml(s.slice(pos))
+  return out + keepSpaces(escapeHtml(s.slice(pos)))
+}
+
+// Rich text folds a run of spaces into one. Labels padded into columns
+// (the keybindings list: "SUPER + K        → Keybindings") keep theirs.
+function keepSpaces(text) {
+  return String(text).replace(/ {2,}/g, function(run) { return " " + new Array(run.length).join("&nbsp;") })
 }
 
 function stripJsonc(raw) {
@@ -232,7 +238,10 @@ function normalizeItem(id, raw) {
     searchTerms: normalizeAliases(value.searchTerms),
     when: value.when || "",
     checked: value.checked || "",
-    disabled: value.disabled || ""
+    disabled: value.disabled || "",
+    // Omarchy 4.6: the id of an action that stands in for this row while
+    // Alt is held (Reboot -> Reboot to BIOS).
+    alt: value.alt || ""
   }
 }
 
@@ -303,7 +312,7 @@ function mergeMenuSources(defaultItems, userItems, rootLabel) {
   }
 
   if (!nextItems.root) {
-    nextItems.root = { id: "root", parent: "", kind: "menu", icon: "", iconFont: "", label: (typeof rootLabel === "string" && rootLabel) ? rootLabel : "Go", title: "", target: "", description: "", aliases: [], searchTerms: [], when: "", checked: "", disabled: "", action: "", provider: "" }
+    nextItems.root = { id: "root", parent: "", kind: "menu", icon: "", iconFont: "", label: (typeof rootLabel === "string" && rootLabel) ? rootLabel : "Go", title: "", target: "", description: "", aliases: [], searchTerms: [], when: "", checked: "", disabled: "", action: "", provider: "", alt: "" }
     nextOrder.unshift("root")
   }
   for (var k3 = 0; k3 < nextOrder.length; k3++) nextItems[nextOrder[k3]].order = k3
@@ -520,13 +529,22 @@ function nameSearchText(entry) {
   var aliases = []
   var values = (Array.isArray(entry.aliases) ? entry.aliases : []).concat(Array.isArray(entry.searchTerms) ? entry.searchTerms : [])
   for (var i = 0; i < values.length; i++) aliases.push(searchableToken(values[i]))
-  return [entry.label, searchableToken(leafIdFor(entry.id)), aliases.join(" ")].join(" ").toLowerCase()
+  return [entry.label, entry.snapshotTitle || "", searchableToken(leafIdFor(entry.id)), aliases.join(" ")].join(" ").toLowerCase()
 }
 
 function termInSearchWords(term, text) {
   var words = String(text || "").toLowerCase().split(/\s+/)
   for (var i = 0; i < words.length; i++) {
     if (words[i] === term) return true
+  }
+  return false
+}
+
+function termPrefixesWord(term, text) {
+  if (!term) return false
+  var words = String(text || "").toLowerCase().split(/\s+/)
+  for (var i = 0; i < words.length; i++) {
+    if (words[i].indexOf(term) === 0) return true
   }
   return false
 }
@@ -598,16 +616,86 @@ function searchScore(items, entry, query) {
   // for Zen Browser) beats exact-labeled menu entries like Install > Zen.
   else if (entry.kind === "app" && label.split(/\s+/).indexOf(needle) >= 0) score = 0
   else if (label.indexOf(needle) === 0) score = 10
+  // "chro" in "Google Chrome" is a word prefix, not a label prefix, so it
+  // would otherwise score as a contains-match and lose to Setup > Chrome.
+  // Just under a label prefix, so "vi" still puts Vim above Document Viewer.
+  else if (entry.kind === "app" && termPrefixesWord(needle, label)) score = 12
   else if (label.indexOf(needle) >= 0) score = 30
   else if (nameText.indexOf(needle) >= 0) score = 40
   else if (descriptionTextMatches(needle, descriptionText)) score = 60
 
-  if (entry.kind === "menu" || entry.kind === "link") score -= 2
   // App rows sort after all menu items, so they lose the tiebreak below to an
   // equal match. Outrank those, but stay inside the tier so better ones win.
   if (entry.kind === "app") score -= 5
 
-  return score * 1000 + depthFor(items, entry.id) * 25 + entry.order
+  // Within a tier, a shallower entry wins ("abou" finds System > About before
+  // Appearance > Branding > About); at equal depth a submenu beats an action.
+  // (Omarchy 4.6's ranking.) SEARCH_TIER is one tier's span.
+  var opensMenu = entry.kind === "menu" || entry.kind === "link"
+  return score * SEARCH_TIER + depthFor(items, entry.id) * 100000 + (opensMenu ? 0 : 50000) + (entry.order || 0)
+}
+
+var SEARCH_TIER = 10000000
+
+// `alt:` names another action entry that stands in for this row while
+// Alt is held: Reboot becomes Reboot to BIOS. The stand-in is an ordinary
+// entry, so it translates, searches, and routes like any other; it is only
+// kept out of its submenu's list, where it would duplicate the row it
+// replaces. A stand-in whose `when:` fails, or whose `disabled:` succeeds,
+// leaves the row as it is. (Omarchy 4.6.)
+function altVariant(items, whenResults, disabledResults, entry) {
+  if (!entry || !entry.alt) return null
+  var variant = item(items, entry.alt)
+  if (!variant || variant.kind !== "action") return null
+  if (variant.when && whenResults && whenResults[variant.id] === false) return null
+  if (isDisabled(disabledResults, variant)) return null
+  return variant
+}
+
+// Only an action can stand in, so a reference to anything else (a submenu,
+// a missing id) hides nothing.
+function altVariantIds(items, itemOrder) {
+  var ids = {}
+  var order = Array.isArray(itemOrder) ? itemOrder : []
+  for (var i = 0; i < order.length; i++) {
+    var entry = item(items, order[i])
+    var variant = entry && entry.alt ? item(items, entry.alt) : null
+    if (variant && variant.kind === "action") ids[variant.id] = true
+  }
+  return ids
+}
+
+// A systemd-boot snapshot title, "Snapshot 12 (desc · date)", as the label
+// and the line under it: ["Snapshot 12", "date · desc"].
+function snapshotTitleParts(title) {
+  var match = /^(Snapshot [0-9]+) \((.+)\)$/.exec(String(title || ""))
+  if (!match) return [String(title || ""), ""]
+  var separator = match[2].lastIndexOf(" · ")
+  if (separator < 0) return [match[1], match[2]]
+  return [match[1], match[2].slice(separator + 3) + " · " + match[2].slice(0, separator)]
+}
+
+// Tab-separated records from `omarchy-menu-keybindings --records`:
+// "<display>\t<dispatcher>\t<arg>". Keeps any literal tabs inside <arg>.
+// At most 4000 records, each label bounded.
+function parseKeybindingsRecords(raw) {
+  var lines = String(raw || "").split("\n")
+  var entries = []
+  var options = []
+  for (var i = 0; i < lines.length && entries.length < 4000; i++) {
+    var line = lines[i]
+    if (!line) continue
+    var firstTab = line.indexOf("\t")
+    var label = sanitizeText(firstTab < 0 ? line : line.slice(0, firstTab), 512)
+    if (!label.trim()) continue
+    var rest = firstTab < 0 ? "" : line.slice(firstTab + 1)
+    var secondTab = rest.indexOf("\t")
+    var dispatcher = secondTab < 0 ? rest : rest.slice(0, secondTab)
+    var arg = secondTab < 0 ? "" : rest.slice(secondTab + 1)
+    entries.push({ label: label, dispatcher: dispatcher, arg: arg })
+    options.push(label)
+  }
+  return { entries: entries, options: options }
 }
 
 function displayRow(items, itemOrder, checkedResults, disabledResults, entry, detail, score, section) {
@@ -649,6 +737,7 @@ var GUARD_READERS = [
   "omarchy-bar get omarchy.clock format",
   "omarchy-bar get omarchy.clock verticalFormat",
   "omarchy-bar position",
+  "omarchy-boot-backend",
   "omarchy-channel-current",
   "omarchy-default-agent",
   "omarchy-default-browser",
@@ -657,10 +746,13 @@ var GUARD_READERS = [
   "omarchy-default-dictation",
   "omarchy-dns",
   "omarchy-dock autohide",
+  "omarchy-dock background",
   "omarchy-dock position",
+  "omarchy-dock visibility",
   "omarchy-hyprland-corners",
   "omarchy-hyprland-window-transparency",
   "omarchy-hyprland-workspace-layout-default",
+  "omarchy-region",
   "omarchy-shell notifications isDnd",
   "omarchy-toggle-nightlight --status"
 ]
@@ -2567,6 +2659,13 @@ if (typeof module !== "undefined") {
     descriptionTextMatches: descriptionTextMatches,
     matchesQuery: matchesQuery,
     searchScore: searchScore,
+    SEARCH_TIER: SEARCH_TIER,
+    termPrefixesWord: termPrefixesWord,
+    keepSpaces: keepSpaces,
+    altVariant: altVariant,
+    altVariantIds: altVariantIds,
+    snapshotTitleParts: snapshotTitleParts,
+    parseKeybindingsRecords: parseKeybindingsRecords,
     dmenuValue: dmenuValue,
     dmenuSelections: dmenuSelections,
     toggleDmenuSelection: toggleDmenuSelection,

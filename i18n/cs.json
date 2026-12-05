@@ -4,6 +4,7 @@
   "common.uninstall": "Odinstalovat",
   "common.uninstallConfirm": "Odinstalovat %1?",
   "menu.inputPrompt": "Zadat",
+  "menu.keybindings": "Klávesové zkratky",
   "menu.nothingHere": "Zatím tu nic není",
   "menu.powerProfileBalanced": "vyvážený",
   "menu.powerProfilePerformance": "výkonný",

@@ -4,6 +4,7 @@
   "common.uninstall": "Odinštalovať",
   "common.uninstallConfirm": "Chcete odinštalovať %1?",
   "menu.inputPrompt": "Vstup",
+  "menu.keybindings": "Klávesové skratky",
   "menu.nothingHere": "Zatiaľ tu nič nie je",
   "menu.powerProfileBalanced": "vyvážený",
   "menu.powerProfilePerformance": "výkonný",

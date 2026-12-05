@@ -4,6 +4,7 @@
   "common.uninstall": "Uninstall",
   "common.uninstallConfirm": "Do you want to uninstall %1?",
   "menu.inputPrompt": "Input",
+  "menu.keybindings": "Keybindings",
   "menu.nothingHere": "Nothing here yet",
   "menu.powerProfileBalanced": "balanced",
   "menu.powerProfilePerformance": "performance",

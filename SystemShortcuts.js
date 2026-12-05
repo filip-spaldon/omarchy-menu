@@ -3,7 +3,9 @@
 // still matches the packaged one. Real exec bindings can match by command.
 const STOCK = {
   "system.lock": ["omarchy-system-lock", "Lock system", ["Super+Ctrl+L"]],
-  "learn.keybindings": ["omarchy-menu-keybindings", "Keybindings", ["Super+K"]],
+  // Omarchy 4.6 opens the menu itself in keybindings mode; 4.5 ran the script.
+  "learn.keybindings": [["omarchy-shell shell summon omarchy.menu '{\"mode\":\"keybindings\"}'", "omarchy-menu-keybindings"],
+    "Keybindings", ["Super+K"]],
   "learn.tmux-keybindings": ["omarchy-menu-tmux-keybindings", "Tmux keybindings", ["Super+Alt+K"]],
   "learn.herdr-keybindings": ["omarchy-menu-herdr-keybindings", "Herdr keybindings", ["Super+Ctrl+K"]],
   "appearance.theme": ['omarchy-shell shell summon omarchy.image-picker \'{"source":"themes"}\'',
@@ -39,6 +41,58 @@ function bindingChord(bind) {
   return MODIFIERS.filter(pair => mask & pair[0]).map(pair => pair[1]).concat(name).join("+")
 }
 
+// A Lua bind: Hyprland 0.56 reports it as __lua, 0.57 as HL.Dispatcher(<name>)
+// (exec_cmd too, with a numeric reference for an argument) or function: 0x...
+// Neither says what it runs, so only its description can be matched.
+function isLuaDispatcher(dispatcher) {
+  const name = typeof dispatcher === "string" ? dispatcher : ""
+  return name === "__lua" || /^HL\.Dispatcher\([A-Za-z0-9_]*\)$/.test(name) || /^function: 0x[0-9a-fA-F]+$/.test(name)
+}
+
+const RECORD_KEYS = { ESCAPE: "Esc", RETURN: "Enter", SPACE: "Space", PRINT: "Print", BACKSPACE: "Backspace",
+  TAB: "Tab", DELETE: "Delete", COMMA: ",", PERIOD: ".", SLASH: "/", BACKSLASH: "\\", MINUS: "-", EQUAL: "=" }
+
+// "SUPER SHIFT + RETURN", as omarchy-menu-keybindings writes a chord, in
+// bindingChord's form: "Super+Shift+Enter". "" for anything else.
+function recordChord(display) {
+  const match = /^((?:(?:SUPER|CTRL|ALT|SHIFT) ?)*)\+? ?([A-Za-z0-9_]{1,24})$/.exec(String(display || "").trim())
+  if (!match) return ""
+  const held = match[1].trim().split(/\s+/).filter(Boolean)
+  const order = [["SUPER", "Super"], ["CTRL", "Ctrl"], ["ALT", "Alt"], ["SHIFT", "Shift"]]
+  const upper = match[2].toUpperCase()
+  const name = RECORD_KEYS[upper] || (/^(?:[A-Z0-9]|F[0-9]{1,2})$/.test(upper) ? upper : match[2])
+  return order.filter(pair => held.indexOf(pair[0]) >= 0).map(pair => pair[1]).concat(name).join("+")
+}
+
+// The exec binds in `omarchy-menu-keybindings --records`
+// ("<chord>   → <description>\t<dispatcher>\t<arg>"), as command -> chord:
+// what Hyprland 0.57's own bind list no longer says. A chord bound to two
+// commands (a lock-screen bind beside the desktop's) names neither; the
+// shortest chord wins for a command bound twice.
+function parseRecords(text) {
+  const exec = Object.create(null)
+  if (typeof text !== "string" || text.length > 1048576) return { exec }
+  const byChord = Object.create(null)
+  text.split("\n").slice(0, 4000).forEach(line => {
+    const fields = line.split("\t")
+    if (fields.length < 3 || fields[1] !== "exec") return
+    const arrow = fields[0].indexOf("→")
+    const chord = recordChord(arrow >= 0 ? fields[0].slice(0, arrow) : "")
+    const action = fields.slice(2).join("\t").trim()
+    if (!chord || !action || action.length > 4096) return
+    if (byChord[chord] === undefined) byChord[chord] = action
+    else if (byChord[chord] !== action) byChord[chord] = null
+  })
+  Object.keys(byChord).forEach(chord => {
+    const action = byChord[chord]
+    if (!action) return
+    const current = exec[action]
+    if (!current || chord.length < current.length || (chord.length === current.length && chord < current))
+      exec[action] = chord
+  })
+  return { exec }
+}
+
 function parseBindings(text) {
   const empty = { exec: Object.create(null), lua: Object.create(null) }
   if (typeof text !== "string" || text.length > MAX_INPUT) return empty
@@ -60,7 +114,7 @@ function parseBindings(text) {
   Object.keys(chords).forEach(chord => {
     const bind = chords[chord]
     if (!bind) return
-    if (bind.dispatcher === "__lua" && typeof bind.description === "string") {
+    if (isLuaDispatcher(bind.dispatcher) && typeof bind.description === "string") {
       empty.lua[chord] = bind.description
     } else if (bind.dispatcher === "exec" && typeof bind.arg === "string" && bind.arg.length <= 4096) {
       const action = bind.arg.trim()
@@ -72,11 +126,13 @@ function parseBindings(text) {
   return empty
 }
 
-function hintFor(bindings, itemId, kind, action) {
+function hintFor(bindings, itemId, kind, action, records) {
   if (!bindings || (kind !== "action" && kind !== "menu")) return ""
   if (kind === "action" && action && bindings.exec[action]) return bindings.exec[action]
+  if (kind === "action" && action && records && records.exec && records.exec[action]) return records.exec[action]
   const stock = Object.prototype.hasOwnProperty.call(STOCK, itemId) ? STOCK[itemId] : null
-  if (!stock || action !== stock[0] || kind !== (stock[0] ? "action" : "menu")) return ""
+  const actions = stock ? (Array.isArray(stock[0]) ? stock[0] : [stock[0]]) : []
+  if (!stock || actions.indexOf(action) < 0 || kind !== (actions[0] ? "action" : "menu")) return ""
   const names = Array.isArray(stock[1]) ? stock[1] : [stock[1]]
   return stock[2].find(chord => names.indexOf(bindings.lua[chord]) >= 0) || ""
 }
@@ -86,4 +142,4 @@ function capLabel(chord) {
   return String(chord || "").toLowerCase()
 }
 
-if (typeof module !== "undefined") module.exports = { bindingChord, parseBindings, hintFor, capLabel }
+if (typeof module !== "undefined") module.exports = { bindingChord, parseBindings, hintFor, capLabel, isLuaDispatcher, recordChord, parseRecords }

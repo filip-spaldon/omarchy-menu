@@ -4,6 +4,7 @@
   "common.uninstall": "Desinstalar",
   "common.uninstallConfirm": "Desinstalar %1?",
   "menu.inputPrompt": "Entrada",
+  "menu.keybindings": "Atalhos de teclado",
   "menu.nothingHere": "Nada aqui ainda",
   "menu.powerProfileBalanced": "equilibrado",
   "menu.powerProfilePerformance": "desempenho",
