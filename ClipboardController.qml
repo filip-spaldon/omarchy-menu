@@ -98,21 +98,50 @@ Item {
       return
     }
     if (!clip.menu.opened) return
-    clip.status = !clip.helpersPresent ? "missing" : clip.historyStatus
+    const status = !clip.helpersPresent ? "missing" : clip.historyStatus
+    // The list waits, still "loading", until the images are checked: shown
+    // earlier, an image not yet checked could not be selected and the cursor
+    // would start below it. The check takes a fraction of a second; imageWait
+    // shows the list anyway if it takes longer.
+    if (status === "ready" && clip.checkImages()) {
+      imageWait.restart()
+      return
+    }
+    clip.status = status
     if (clip.menu.activeTab === "clipboard") clip.menu.rebuildDisplay(true)
-    if (clip.status === "ready" || clip.historyStatus === "missing") clip.checkImages()
+    if (clip.historyStatus === "missing") clip.checkImages()
+  }
+
+  // The read list on screen, the cursor on its first entry.
+  function showRows() {
+    if (clip.status !== "loading" || !clip.historyRead) return
+    imageWait.stop()
+    clip.status = "ready"
+    if (clip.menu.activeTab !== "clipboard") return
+    clip.menu.selectedIndex = 0
+    clip.menu.rebuildDisplay()
+  }
+
+  Timer {
+    id: imageWait
+    interval: 1500
+    onTriggered: clip.showRows()
   }
 
   // The image files are checked once per read, after the list is on screen:
   // one helper, bounded in time and output, NUL-separated. Until it answers
   // (or if it fails) image rows keep their icon and have no action. With no
   // history file it runs with no names, which empties the private folder.
+  // True while a check is under way for the list (a running one for an
+  // older read starts another when it ends).
   function checkImages() {
+    if (imageLinkProc.running) return true
     const command = Clipboard.imageLinkCommand(clip.stateHome, clip.entries)
-    if (!command || imageLinkProc.running) return
+    if (!command) return false
     imageLinkProc.entries = clip.entries
     imageLinkProc.command = command
     imageLinkProc.running = true
+    return true
   }
 
   function rows(query) {
@@ -198,6 +227,7 @@ Item {
     function onOpenedChanged() {
       if (clip.menu.opened) return
       clip.readThisOpen = false
+      imageWait.stop()
       clip.entries = []
       clip.imageFiles = ({})
       clip.imageTimes = ({})
@@ -242,13 +272,16 @@ Item {
       if (!clip.menu.opened) return
       // Started for a read that has since been replaced: look again for this one.
       if (imageLinkProc.entries !== clip.entries) {
-        if (clip.status === "ready") Qt.callLater(clip.checkImages)
+        if (clip.status === "ready" || clip.status === "loading") Qt.callLater(function() { if (!clip.checkImages()) clip.showRows() })
         return
       }
-      if (exitStatus) return
-      clip.imageFiles = Clipboard.imageFiles(imageLinkOut.text || "", clip.entries, clip.linkDir, Clipboard.MAX_IMAGE_BYTES)
-      clip.imageTimes = Clipboard.imageTimes(imageLinkOut.text || "", clip.entries)
-      if (clip.menu.activeTab === "clipboard") clip.menu.rebuildDisplay(true)
+      // A failed check leaves the images without actions; the list shows.
+      if (!exitStatus) {
+        clip.imageFiles = Clipboard.imageFiles(imageLinkOut.text || "", clip.entries, clip.linkDir, Clipboard.MAX_IMAGE_BYTES)
+        clip.imageTimes = Clipboard.imageTimes(imageLinkOut.text || "", clip.entries)
+      }
+      if (clip.status === "loading") clip.showRows()
+      else if (clip.menu.activeTab === "clipboard") clip.menu.rebuildDisplay(true)
     }
   }
 

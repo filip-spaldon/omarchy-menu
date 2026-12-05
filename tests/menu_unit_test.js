@@ -1567,7 +1567,7 @@ eq(Windows.focusCommand(""), null, "an empty address is refused")
          "thumbnails decode off the UI thread, uncached, capped in size")
   assert(controller.indexOf("Clipboard.imageLinkCommand(clip.stateHome, clip.entries)") >= 0
          && controller.indexOf("Clipboard.imageFiles(imageLinkOut.text") >= 0, "thumbnails wait for the helper")
-  assert(/if \(clip\.status === "ready" \|\| clip\.historyStatus === "missing"\) clip\.checkImages\(\)/.test(controller),
+  assert(/if \(status === "ready" && clip\.checkImages\(\)\)/.test(controller) && /if \(clip\.historyStatus === "missing"\) clip\.checkImages\(\)/.test(controller),
          "the helper also runs, with no names, when there is no history, so old links go")
   assert(/linkDir: Clipboard\.linkDirFor\(clip\.stateHome\)/.test(controller)
          && /imageDir: Clipboard\.imageDirFor\(clip\.stateHome\)/.test(controller), "both folders come from one state home")
@@ -2398,6 +2398,17 @@ assert(require("fs").existsSync(path.join(root, "AxisView.qml")), "Axis's view")
   eq(rec.exec["one"] === undefined && rec.exec["two"] === undefined, true, "a chord bound to two commands names neither")
   eq(SystemShortcuts.hintFor(b057, "x", "action", "omarchy-toggle-idle", rec), "Super+Ctrl+I", "records fill in exec hints 0.57 no longer reports")
   eq(SystemShortcuts.hintFor(b057, "x", "action", "omarchy-toggle-idle"), "", "without records there is no exec hint")
+}
+
+// Clipboard: the list waits for the image check, then shows with the cursor
+// on its first entry, image or text.
+{
+  const ctl = require("fs").readFileSync(path.join(root, "ClipboardController.qml"), "utf8")
+  assert(/if \(status === "ready" && clip\.checkImages\(\)\) \{\s*imageWait\.restart\(\)\s*return\s*\}/.test(ctl), "a read list waits for the image check")
+  assert(/function showRows\(\) \{[\s\S]*?clip\.status = "ready"[\s\S]*?clip\.menu\.selectedIndex = 0\s*clip\.menu\.rebuildDisplay\(\)/.test(ctl), "the list shows with the cursor on the first entry")
+  assert(/if \(clip\.status === "loading"\) clip\.showRows\(\)/.test(ctl), "the check's answer, failed or not, shows the list")
+  assert(/id: imageWait\s*interval: 1500\s*onTriggered: clip\.showRows\(\)/.test(ctl), "a slow check does not hold the list back")
+  assert(/clip\.status === "idle" \|\| clip\.status === "loading"\) return clip\.menu\.tr\("clipboard\.reading"\)/.test(ctl), "until then it says it is reading")
 }
 
 console.log(pass + " passed, " + fail + " failed")
