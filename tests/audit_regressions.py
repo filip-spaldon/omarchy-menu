@@ -325,5 +325,57 @@ print(str(os.getpid())+' '+str(child),flush=True)
         self.scenario("normal")
 
 
+
+class KeybindingRecordsTests(unittest.TestCase):
+    """The keybinding list is run when picked: only a whole list is read."""
+    SCRIPT = subprocess.check_output(["node", "-e",
+        "process.stdout.write(require('./MenuModel.js').keybindingsRecordsScript())"], cwd=ROOT, text=True)
+
+    def collect(self, helper_body, timeout=25):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "omarchy-menu-keybindings"
+            fake.write_text("#!/bin/bash\n" + helper_body + "\n")
+            fake.chmod(0o700)
+            env = dict(os.environ, PATH=tmp + ":" + os.environ["PATH"])
+            p = subprocess.run(["bash", "-c", self.SCRIPT], capture_output=True, text=True, env=env, timeout=timeout)
+        code = ("const M=require('./MenuModel.js');const t=require('fs').readFileSync(0,'utf8');"
+                "const b=M.completeKeybindingsOutput(t,%d,0);"
+                "console.log(JSON.stringify(b===null?null:M.parseKeybindingsRecords(b).entries))") % p.returncode
+        return json.loads(subprocess.check_output(["node", "-e", code], cwd=ROOT, text=True, input=p.stdout))
+
+    def test_whole_list_is_read(self):
+        entries = self.collect("printf 'SUPER + T   → Term\\texec\\tomarchy-launch-terminal --new\\n'")
+        self.assertEqual(entries, [{"label": "SUPER + T   → Term", "dispatcher": "exec", "arg": "omarchy-launch-terminal --new"}])
+
+    def test_failed_helper_is_rejected_even_with_output(self):
+        self.assertIsNone(self.collect("printf 'SUPER + T   → Term\\texec\\tomarchy-launch-ter'; exit 3"))
+
+    def test_output_over_the_ceiling_is_rejected(self):
+        self.assertIsNone(self.collect(
+            "for i in $(seq 1 30000); do printf 'SUPER + T   → T %s\\texec\\tcmd --arg-%s\\n' $i $i; done"))
+
+    def test_output_exactly_at_the_ceiling_is_read(self):
+        # 1048576 bytes: one record padded to the ceiling, newline included.
+        entries = self.collect("pad=$(printf '%*s' 1048565 ''); printf 'K\\texec\\tcmd%s\\n' \"$pad\" | head -c 1048575; printf '\\n'")
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["dispatcher"], "exec")
+
+    def test_one_byte_over_the_ceiling_is_rejected(self):
+        self.assertIsNone(self.collect("pad=$(printf '%*s' 1048566 ''); printf 'K\\texec\\tcmd%s\\n' \"$pad\""))
+
+    def test_cut_after_a_newline_is_rejected(self):
+        # The ceiling falls just after a newline: every record kept is whole,
+        # but the list is not.
+        self.assertIsNone(self.collect(
+            "pad=$(printf '%*s' 1048566 ''); printf 'K\\texec\\tcmd%s\\nL\\texec\\tmore\\n' \"$pad\""))
+
+    def test_cut_record_cannot_be_run(self):
+        entries = self.collect("printf 'A   → One\\texec\\tone\\nB   → Two\\texec'")
+        self.assertEqual(entries[0]["dispatcher"], "exec")
+        self.assertEqual(entries[1], {"label": "B   → Two", "dispatcher": "", "arg": ""})
+
+    def test_killed_helper_is_rejected(self):
+        self.assertIsNone(self.collect("printf 'A   → One\\texec\\tone\\n'; kill -TERM $$"))
+
 if __name__ == "__main__":
     unittest.main()

@@ -675,9 +675,42 @@ function snapshotTitleParts(title) {
   return [match[1], match[2].slice(separator + 3) + " · " + match[2].slice(0, separator)]
 }
 
+// The keybinding records are run when picked, so a list that was cut short
+// (the helper failed, timed out, or wrote more than the ceiling) must never
+// be read: its last record could end mid-command and still look whole. The
+// helper's own exit status survives the byte guard (pipefail; a cut stops it
+// with SIGPIPE), the length is checked in bytes, and only a list that ends
+// with the marker line printed after all of it is complete.
+var KEYBINDINGS_RECORDS_LIMIT = 1048576
+var KEYBINDINGS_RECORDS_END = "__OMNI_KEYBINDINGS_END__"
+
+function keybindingsRecordsScript() {
+  // The x after the pipe keeps $(...) from dropping trailing newlines, which
+  // would hide a cut that fell just after one.
+  return "set -o pipefail\n"
+    + "out=$(timeout -k 1 15 omarchy-menu-keybindings --records 2>/dev/null | head -c " + (KEYBINDINGS_RECORDS_LIMIT + 1) + " && printf x) || exit 1\n"
+    + "out=${out%x}\n"
+    + "(( $(printf %s \"$out\" | wc -c) <= " + KEYBINDINGS_RECORDS_LIMIT + " )) || exit 1\n"
+    + "printf '%s\\n%s\\n' \"$out\" " + KEYBINDINGS_RECORDS_END + "\n"
+}
+
+// The records from a finished collection, or null when it failed or is not
+// known to be whole.
+function completeKeybindingsOutput(text, exitCode, exitStatus) {
+  if (exitCode !== 0 || exitStatus) return null
+  var s = String(text === undefined || text === null ? "" : text)
+  var tail = "\n" + KEYBINDINGS_RECORDS_END + "\n"
+  if (s.length < tail.length || s.slice(s.length - tail.length) !== tail) return null
+  var body = s.slice(0, s.length - tail.length)
+  if (body.indexOf(KEYBINDINGS_RECORDS_END) >= 0) return null
+  return body
+}
+
 // Tab-separated records from `omarchy-menu-keybindings --records`:
 // "<display>\t<dispatcher>\t<arg>". Keeps any literal tabs inside <arg>.
-// At most 4000 records, each label bounded.
+// At most 4000 records, each label bounded. Only a record with all three
+// fields, a dispatcher name and an argument can be run; anything else is
+// listed by its label and does nothing when picked.
 function parseKeybindingsRecords(raw) {
   var lines = String(raw || "").split("\n")
   var entries = []
@@ -690,8 +723,12 @@ function parseKeybindingsRecords(raw) {
     if (!label.trim()) continue
     var rest = firstTab < 0 ? "" : line.slice(firstTab + 1)
     var secondTab = rest.indexOf("\t")
-    var dispatcher = secondTab < 0 ? rest : rest.slice(0, secondTab)
+    var dispatcher = secondTab < 0 ? "" : rest.slice(0, secondTab)
     var arg = secondTab < 0 ? "" : rest.slice(secondTab + 1)
+    if (!/^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/.test(dispatcher) || !arg.trim()) {
+      dispatcher = ""
+      arg = ""
+    }
     entries.push({ label: label, dispatcher: dispatcher, arg: arg })
     options.push(label)
   }
@@ -2666,6 +2703,9 @@ if (typeof module !== "undefined") {
     altVariantIds: altVariantIds,
     snapshotTitleParts: snapshotTitleParts,
     parseKeybindingsRecords: parseKeybindingsRecords,
+    keybindingsRecordsScript: keybindingsRecordsScript,
+    completeKeybindingsOutput: completeKeybindingsOutput,
+    KEYBINDINGS_RECORDS_END: KEYBINDINGS_RECORDS_END,
     dmenuValue: dmenuValue,
     dmenuSelections: dmenuSelections,
     toggleDmenuSelection: toggleDmenuSelection,

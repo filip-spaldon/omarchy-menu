@@ -3284,7 +3284,9 @@ Item {
       return
     }
     root.keybindingsRefreshPending = false
-    keybindingsProc.command = root.boundedCommand("omarchy-menu-keybindings --records 2>/dev/null", 15, 1048576)
+    // Not boundedCommand: its pipe reports head's status, so a failed or cut
+    // run would pass as a list (MenuModel.keybindingsRecordsScript).
+    keybindingsProc.command = ["bash", "-c", MenuModel.keybindingsRecordsScript()]
     keybindingsProc.running = true
   }
 
@@ -3325,8 +3327,10 @@ Item {
     id: keybindingsProc
     stdout: StdioCollector { id: keybindingsOut; waitForEnd: true }
     onExited: function(exitCode, exitStatus) {
-      var text = keybindingsOut.text || ""
-      if (exitCode === 0 && !exitStatus && text.length > 0) {
+      // A list that failed or was cut short is never read: its last record
+      // could be a truncated command. The last complete list stays.
+      var text = MenuModel.completeKeybindingsOutput(keybindingsOut.text, exitCode, exitStatus)
+      if (text !== null && text.length > 0) {
         var firstLoad = !root.keybindingsLoaded
         if (text !== root.keybindingsRaw) {
           var parsed = MenuModel.parseKeybindingsRecords(text)
