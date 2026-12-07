@@ -2411,5 +2411,15 @@ assert(require("fs").existsSync(path.join(root, "AxisView.qml")), "Axis's view")
   assert(/clip\.status === "idle" \|\| clip\.status === "loading"\) return clip\.menu\.tr\("clipboard\.reading"\)/.test(ctl), "until then it says it is reading")
 }
 
+// System: a submenu whose rows are still loading (a provider read for the
+// first time) gives them the keyboard and the cursor when they arrive.
+{
+  const menuQml = require("fs").readFileSync(path.join(root, "Menu.qml"), "utf8")
+  assert(/root\.paneAwaitsRows = displayModel\.count === 0/.test(menuQml), "entering an empty-for-now submenu waits for its rows")
+  assert(/if \(root\.paneAwaitsRows && displayModel\.count > 0 && root\.systemTwoPane && root\.activeMenu !== "root"\) \{\s*root\.paneAwaitsRows = false\s*root\.systemPane = "right"\s*root\.cursorActive = true\s*selectedIndex = 0/.test(menuQml), "the first rows take the keyboard and the cursor")
+  assert(/function setActiveMenu\(id, pushHistory, fromPointer\) \{\s*root\.paneAwaitsRows = false/.test(menuQml), "moving to another menu forgets the wait")
+  assert(/root\.navStack = \[\]\s*root\.paneAwaitsRows = false\s*root\.cursorActive = true\s*if \(entry\.parent === "root"\)/.test(menuQml), "a search jump forgets the wait")
+}
+
 console.log(pass + " passed, " + fail + " failed")
 if (fail > 0) process.exit(1)

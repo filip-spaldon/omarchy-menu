@@ -2015,6 +2015,10 @@ Item {
       // category highlighted on the left. Only a menu with nothing to list
       // leaves the keyboard on the left.
       root.systemPane = displayModel.count > 0 ? "right" : "left"
+      // Rows still on their way (a provider's list read for the first time,
+      // Appearance > Font) are not an empty menu: when they arrive the
+      // keyboard goes to them (rebuildDisplay, paneAwaitsRows).
+      root.paneAwaitsRows = displayModel.count === 0
       if (root.systemPane === "right") {
         root.cursorActive = true
         var first = root.nextSelectable(0, 1)
@@ -2689,6 +2693,12 @@ Item {
     if (kept < 0) kept = Tabs.indexOfItem(rows, previousId)
     if (kept >= 0) selectedIndex = kept
 
+    if (root.paneAwaitsRows && displayModel.count > 0 && root.systemTwoPane && root.activeMenu !== "root") {
+      root.paneAwaitsRows = false
+      root.systemPane = "right"
+      root.cursorActive = true
+      selectedIndex = 0
+    }
     root.settleCursor()
 
     Qt.callLater(function() {
@@ -2894,6 +2904,7 @@ Item {
     var entry = root.item(root.systemMatches[index])
     if (!entry) return false
     root.navStack = []
+    root.paneAwaitsRows = false
     root.cursorActive = true
     if (entry.parent === "root") {
       root.activeMenu = (entry.kind === "menu") ? entry.id : (entry.kind === "link" ? entry.target : "root")
@@ -2914,7 +2925,12 @@ Item {
     return true
   }
 
+  // A submenu entered while its rows were still loading: the first rows to
+  // arrive take the keyboard and the cursor (enterSystemPanes).
+  property bool paneAwaitsRows: false
+
   function setActiveMenu(id, pushHistory, fromPointer) {
+    root.paneAwaitsRows = false
     panel.freezeCardTop()
     if (!root.item(id)) id = "root"
     if (pushHistory && id !== root.activeMenu) root.navStack = root.navStack.concat([root.activeMenu])
