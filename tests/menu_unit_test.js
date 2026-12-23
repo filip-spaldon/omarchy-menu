@@ -2241,6 +2241,11 @@ eq(new Set(Looks.LOOKS.map(l => l.name)).size, Looks.LOOKS.length, "look names a
   const menuSource = require("fs").readFileSync(path.join(root, "Menu.qml"), "utf8")
   eq((menuSource.match(/visible: !root\.overlayActive\n            width: parent\.width\n            height: root\.headerHeight/g) || []).length, 1, "the query row is hidden under a view")
   eq(/height: root\.visibleRowsHeight\n            visible: height > 0 && !root\.overlayActive/.test(menuSource), true, "the results area is hidden under a view")
+  // The card's opacity is 0 there, and an invisible item still takes clicks:
+  // its dialog has to stand outside it, and its chips must not be pressed.
+  assert(/parent: root\.overlayActive \? dialogLayer : keyCatcher/.test(menuSource) && /Item \{ id: dialogLayer; anchors\.fill: parent; z: 30 \}/.test(menuSource),
+         "the uninstall dialog shows over a view")
+  assert(/id: cardContent\n[^]{0,120}enabled: !root\.overlayActive/.test(menuSource), "the card takes no pointer under a view")
   eq(/id: cardContent\n(?:.*\n){0,3}\s*visible:/.test(menuSource), false, "the card's content stays visible (its tabs and footer size the card)")
 }
 
