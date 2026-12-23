@@ -2374,6 +2374,16 @@ assert(require("fs").existsSync(path.join(root, "AxisView.qml")), "Axis's view")
   assert(MenuModel.searchScore(rank, rank["system.about"], "abou") < MenuModel.searchScore(rank, rank["appearance.branding.about"], "abou"), "\"abou\" finds System > About first")
   assert(/MenuModel\.SEARCH_TIER \* 100/.test(menuQml), "path matches stay after every direct match")
 
+  // 4.6.1's important: wins a tie, whatever the depth, but never a better match.
+  const imp = {}
+  ;[["zoo", { label: "Omarchy Site", action: "a" }], ["update", { label: "Update" }], ["update.omarchy", { label: "Omarchy", action: "b", important: true }],
+    ["update.omatool", { label: "Omatool", action: "c" }], ["update.oma", { label: "Oma", action: "d" }]]
+    .forEach(([id, raw], i) => { imp[id] = Object.assign(MenuModel.normalizeItem(id, raw), { order: i }) })
+  const impScore = (id, q) => MenuModel.searchScore(imp, imp[id], q)
+  eq([imp["update.omarchy"].important, imp["update"].important, MenuModel.normalizeItem("x", { important: "yes" }).important], [true, false, false], "important is kept only when it is true")
+  assert(impScore("update.omarchy", "oma") < impScore("zoo", "oma"), "an important entry wins an equal match over a shallower one")
+  assert(impScore("update.omarchy", "oma") > impScore("update.oma", "oma"), "an important entry never beats a better match")
+
   // Hyprland 0.57: Lua binds report HL.Dispatcher(...) and a reference.
   eq(["__lua", "HL.Dispatcher(global)", "HL.Dispatcher(exec_cmd)", "function: 0x55aa", "exec", "HL.Dispatcher(a b)"].map(SystemShortcuts.isLuaDispatcher),
     [true, true, true, true, false, false], "Lua dispatchers of 0.56 and 0.57 are recognised")
