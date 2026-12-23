@@ -280,8 +280,10 @@ Item {
   }
 
   Rectangle {
-    visible: !query.empty && !kon.sheet && kon.menu.opened
-    x: query.x + Math.min(query.contentWidth, query.width) + Style.space(4)
+    // The caret. With nothing typed it stands before the placeholder.
+    visible: !kon.sheet && kon.menu.caretWanted
+    opacity: kon.menu.caretOn ? 1 : 0
+    x: query.empty ? query.x - Style.space(8) : query.x + Math.min(query.contentWidth, query.width) + Style.space(4)
     y: query.y + Style.space(4)
     width: Math.max(2, Style.space(3))
     height: query.height - Style.space(8)

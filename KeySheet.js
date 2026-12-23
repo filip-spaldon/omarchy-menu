@@ -21,7 +21,7 @@ function cheatsheet(strings, withCategory) {
   var category = withCategory === false ? [] : [[CATEGORY_KEY, t("keys.category", "category")]]
   return [
     { title: t("keySheet.anywhere", "Anywhere"), keys: [["↑ ↓ / ^K ^J", t("keys.move", "move")], ["↵", t("keys.open", "open")], ["alt 1…9", t("keys.openRow", "open that row")], ["⇥ / shift ⇥", t("keys.nextPreviousTab", "next / previous tab")], ["^shift L / ^shift H", t("keys.nextPreviousTab", "next / previous tab")], ["^1…9", t("keys.tabByPosition", "tab by position (hold ^ to see)")], ["esc", t("keys.clearThenClose", "clear, then close")], ["ai …", t("keys.askTheAi", "ask the AI")], ["/", t("keys.commands", "commands")], ["alt L / alt shift L", t("keys.nextPreviousLook", "next / previous look")], ["^?", t("keys.thisSheet", "this sheet")]] },
-    { title: t("keySheet.cardPosition", "Where the card sits"), keys: [["alt ← → ↑ ↓", t("keys.moveIt", "move it")], ["alt shift ← → ↑ ↓", t("keys.nudgeIt", "nudge it")], ["alt 0", t("keys.backToDefault", "back to the default")]] },
+    { title: t("keySheet.cardPosition", "Where the card sits"), keys: [["alt ← → ↑ ↓", t("keys.moveIt", "move it")], ["alt shift ← → ↑ ↓", t("keys.nudgeIt", "nudge it")], ["alt 0", t("keys.backToDefault", "back to the default")], ["alt F", t("keys.compactOrFull", "compact or full screen")]] },
     { title: t("keySheet.filesFolders", "Files and folders"), keys: [["alt ↵", t("keys.openTheFolder", "open the folder")], ["^C", t("keys.copyThePath", "copy the path")], ["^T", t("keys.terminalThere", "terminal there")], ["^F / ^S / ^L", t("keys.typeSortLimit", "type / sort / limit")], ["^R", t("keys.whereRoots", "where (search roots)")]] },
     { title: t("keySheet.appsSystem", "Apps and System"), keys: [["shift ↵", t("keys.newWindow", "new window")], ["^P", t("keys.pinOrUnpin", "pin or unpin")], ["^shift ← →", t("keys.moveAPin", "move a pin")], ["^G", t("keys.listOrGrid", "list or grid")]].concat(category, [["del", t("keys.uninstall", "uninstall")], ["→ ← / ^L ^H", t("keys.intoOutOfMenu", "into / out of a menu")], ["^↑ ^↓", t("keys.nextSystemMatch", "next System match")]]) },
     { title: t("keySheet.clipboard", "Clipboard"), keys: [["↵ / ^C / ^O", t("keys.pasteCopyOpen", "paste / copy / open")], ["^F", t("keys.type", "type")]] }
@@ -61,7 +61,8 @@ function tabKeys(s, strings) {
   if (s.cheatOpen) return [[t("keys.anyKey", "any key"), t("keys.close", "close"), true]]
   if (s.altHeld)
     return [["alt 1–9", t("keys.openRow", "open that row"), true], ["alt ←→↑↓", t("keys.moveTheCard", "move the card"), true],
-            ["alt 0", t("keys.reset", "reset"), true], ["alt L", t("keys.nextLook", "next look"), false]]
+            ["alt 0", t("keys.reset", "reset"), true], ["alt L", t("keys.nextLook", "next look"), false],
+            ["alt F", t("keys.otherForm", "other form"), false]]
   var all = ["^?", t("keys.allKeys", "all keys"), true]
   var tab = ["⇥", t("keys.nextTab", "next tab"), false]
   if (s.tab === "apps")

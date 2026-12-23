@@ -253,6 +253,9 @@ BorderSurface {
 
       Text {
         id: labelText
+        // Marked for a change of form (FormMotion): the row flies to its place.
+        objectName: "formRow:" + row.index
+        readonly property string formText: row.label
         textFormat: row.marked ? Text.StyledText : Text.PlainText
         width: hintText.visible ? Math.max(0, parent.width - labelLine.hintWidth - labelLine.gap) : parent.width
         anchors.verticalCenter: parent.verticalCenter

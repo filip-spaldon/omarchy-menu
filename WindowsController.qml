@@ -106,6 +106,15 @@ Item {
     return addresses ? addresses.length : 0
   }
 
+  // The workspace of an application's most recent window, "" when none is
+  // open (the forms' views mark running rows with it).
+  function workspaceOf(appId) {
+    const address = tracker.latestWindowOf(appId)
+    if (!address) return ""
+    const openWindow = tracker.openWindows.find(w => w.address === address)
+    return openWindow ? Windows.workspaceLabel(openWindow) : ""
+  }
+
   // The address of an application's most recently focused window, or ""
   // when it has none open.
   function latestWindowOf(appId) {

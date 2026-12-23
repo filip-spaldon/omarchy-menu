@@ -29,6 +29,8 @@ Item {
   readonly property string error: stateError || styleError
 
   readonly property string stylePath: store.menu.stateDir + "/style.json"
+  // A read of style.json under way (Menu.styleWait holds the panel for it).
+  readonly property bool styleReading: styleReadProc.running
 
   // style.json: the card's geometry, per user. Missing keys fall back to the
   // defaults below, out-of-range values are ignored, and a file that does not
@@ -49,6 +51,8 @@ Item {
   //                 the card is pinned to and how far from it (see
   //                 Settings.stylePosition); wins over "top" when set
   //   look          the launcher's design (Looks.js), "classic" by default
+  //   form          "compact" or "full" (Looks.js FORMS), written by Alt+F;
+  //                 a look without the form wanted shows its own
   readonly property var styleDefaults: Settings.STYLE_DEFAULTS
 
   // Position saves asked for and finished, and what the read in flight saw
@@ -86,6 +90,9 @@ Item {
     store.menu.tabAnim = Settings.tabAnim(style)
     store.menu.moveAnim = Settings.moveAnim(style)
     if (store.styleReadSaves === store.positionSaves) store.menu.launcherPosition = Settings.stylePosition(style)
+    // The form first: set after the look, a look's other form would build
+    // its native view for a moment and throw it away.
+    store.menu.formSetting = Looks.styleForm(style)
     store.menu.look = Looks.styleLook(style)
     if (result.missing) {
       var ops = []
@@ -210,6 +217,7 @@ Item {
     onExited: function(exitCode, exitStatus) {
       if (exitCode !== 0) styleWatch.readFailed(exitCode)
       store.applyStyle(styleReadOut.text, exitCode, exitStatus)
+      store.menu.styleWait = false
     }
   }
 

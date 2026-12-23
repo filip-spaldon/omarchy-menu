@@ -660,6 +660,42 @@ dmenu pickers always use Classic.
 The empty All prompt is always compact. Source edits usually reload
 automatically; after adding or renaming a file run `omarchy restart shell`.
 
+#### Forms: compact or full screen
+
+Each look is drawn in one of two forms: compact (a card, or a panel where
+the card would be) or full screen. Every look has the form it was designed
+in, and some also have the other one, drawn by hand in the look's own
+design:
+
+| Look | Compact | Full screen |
+| --- | --- | --- |
+| `classic` | The card | A desk: the search field and tab chips across the top, the results on the left, and the selected result on its own on the right, its icon large, where it is, and what each key does with it |
+| `axis` | The crossing made small: the query on a short hairline and the selected result on the same line past the crossing, the results moving through it, the tabs hanging off the vertical line | The two hairlines across the screen |
+
+Alt+F switches to the look's other form in the open menu; the choice is
+saved with `"form"` in `style.json` when the menu closes, and the Form row
+in the bar popup sets it too. A look without the form asked for shows its
+own. Alt+L keeps the form on show: it goes through the looks that have it.
+
+The change is a short passage rather than a cut: what both forms show (the
+query, the tabs, the rows) flies from its place in one to its place in the
+other, the rows a few milliseconds apart, and each look adds a move of its
+own. Classic's selected row lifts out of the list into the title of the
+detail pane, and drops back on the way home; Axis's hairlines pull in from
+the screen's edges into the small panel, and stretch back out. Alt+F pressed again
+on the way turns the parts back. The other form is built in the background
+while the menu is open, so the passage starts at once; it gets its rows
+only when Alt goes down, so typing costs nothing more.
+
+A form's view does what the look's other form does: the key sheet, the Apps
+grid, the file and clipboard filter bars, Ctrl and Alt numbers (Alt+1…9
+counts from the first row on show), pinned apps, clipboard pictures and
+colours, System's shortcuts and categories, "+n in …" for what All left out,
+and the same empty-state text and keys. All's app strips and the pinned
+strip come as plain rows there, so the arrows step through them as drawn.
+AI answers and `/` commands use the card, as they do under Axis and
+Konstrukt.
+
 ### Code layout
 
 | File | Role |
@@ -673,6 +709,8 @@ automatically; after adding or renaming a file run `omarchy restart shell`.
 | `SettingsStore.qml` | Loads, validates and saves `state.json` and `style.json` |
 | `BarWidget.qml` | Bar button: left click shows the settings popup and System actions, right click opens the launcher |
 | `AiPanel.qml`, `ResultRow.qml`, `KeySheetPanel.qml`, `SystemCategoryItem.qml`, `AppGrid.qml`, `TabBar.qml`, `RunningBadge.qml` | Visual pieces of the card |
+| `FormView.qml`, `ClassicFullView.qml`, `AxisCompactView.qml`, `FormSheet.qml`, `FormSystemBar.qml` | The forms' views (Looks.js `FORM_VIEWS`) and what they share |
+| `FormMotion.qml` | The passage between forms (Alt+F) |
 | `MenuModel.js`, `Tabs.js`, `AllTiles.js`, `Pinned.js`, `AppCategories.js`, `FileSearch.js`, `Roots.js`, `Settings.js`, `Windows.js`, `Clipboard.js`, `KeySheet.js`, `Looks.js`, `Konstrukt.js`, `ai/*.js` | Pure logic, tested with Node |
 | `Strings.js`, `i18n/*.json` | Translations: Omni's catalogs (`en.json` is the source) and the lookup that reads Omarchy's catalog first for the strings it shares |
 

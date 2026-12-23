@@ -1114,6 +1114,23 @@ eq(Settings.readFileCommand("/p", 10, 3).slice(-3), ["--", "/p", "10"], "read pa
   fs.rmSync(dir, { recursive: true, force: true })
 }
 
+// -------------------------------------------------------- caret in views --
+// A view draws its own caret; when it belongs there and when it is lit are the
+// menu's to say (cursorStyle, cursorBlink, cursorWhenEmpty in state.json). A
+// view that decides for itself has one that never blinks.
+{
+  const fs = require("fs")
+  const Looks = require(path.join(root, "Looks.js"))
+  const views = new Set(["AxisView.qml", "KonstruktView.qml"])
+  for (const forms of Object.values(Looks.FORM_VIEWS))
+    for (const view of Object.values(forms)) views.add(view.viewFile || view)
+  for (const file of views) {
+    const text = fs.readFileSync(path.join(root, file), "utf8")
+    assert(/visible: [^\n]*menu\.caretWanted/.test(text), file + " shows its caret when the menu wants one")
+    assert(/opacity: [^\n]*menu\.caretOn/.test(text), file + " lights its caret when the menu's is lit")
+  }
+}
+
 // ---------------------------------------------------------- tab highlight --
 // repeater.itemAt() is not a binding dependency; the pill has to re-read it
 // whenever chips are created or destroyed, or it stays on a dead chip (the
@@ -2385,8 +2402,9 @@ eq(new Set(Looks.LOOKS.map(l => l.name)).size, Looks.LOOKS.length, "look names a
 // visible feeds the card's size.
 {
   const menuSource = require("fs").readFileSync(path.join(root, "Menu.qml"), "utf8")
-  eq((menuSource.match(/visible: !root\.overlayActive\n            width: parent\.width\n            height: root\.headerHeight/g) || []).length, 1, "the query row is hidden under a view")
-  eq(/height: root\.visibleRowsHeight\n            visible: height > 0 && !root\.overlayActive/.test(menuSource), true, "the results area is hidden under a view")
+  eq((menuSource.match(/visible: root\.cardFilled\n            width: parent\.width\n            height: root\.headerHeight/g) || []).length, 1, "the query row is hidden under a view")
+  eq(/height: root\.visibleRowsHeight\n            visible: height > 0 && root\.cardFilled/.test(menuSource), true, "the results area is hidden under a view")
+  assert(/readonly property bool cardFilled: !root\.overlayActive \|\| root\.cardLeaving/.test(menuSource), "or only while the card fades out of a change of form")
   // The card's opacity is 0 there, and an invisible item still takes clicks:
   // its dialog has to stand outside it, and its chips must not be pressed.
   assert(/parent: root\.overlayActive \? dialogLayer : keyCatcher/.test(menuSource) && /Item \{ id: dialogLayer; anchors\.fill: parent; z: 30 \}/.test(menuSource),
@@ -2580,6 +2598,166 @@ assert(require("fs").existsSync(path.join(root, "AxisView.qml")), "Axis's view")
   assert(/if \(root\.paneAwaitsRows && displayModel\.count > 0 && root\.systemTwoPane && root\.activeMenu !== "root"\) \{\s*root\.paneAwaitsRows = false\s*root\.systemPane = "right"\s*root\.cursorActive = true\s*selectedIndex = 0/.test(menuQml), "the first rows take the keyboard and the cursor")
   assert(/function setActiveMenu\(id, pushHistory, fromPointer\) \{\s*root\.paneAwaitsRows = false/.test(menuQml), "moving to another menu forgets the wait")
   assert(/root\.navStack = \[\]\s*root\.paneAwaitsRows = false\s*root\.cursorActive = true\s*if \(entry\.parent === "root"\)/.test(menuQml), "a search jump forgets the wait")
+}
+
+// Forms: compact or full screen, per look (Looks.js)
+{
+  const fs = require("fs")
+  const names = Looks.LOOKS.map(l => l.name)
+  eq(Looks.FORMS, ["compact", "full"], "two forms and nothing in between")
+  eq(names.map(Looks.nativeForm), names.map(l => l === "axis" || l === "konstrukt" ? "full" : "compact"),
+     "Axis and Konstrukt are full screen by design, the cards compact")
+  eq([Looks.formsOf("classic"), Looks.formsOf("axis")], [["compact", "full"], ["compact", "full"]],
+     "Classic and Axis have both forms")
+  eq([Looks.formsOf("mala"), Looks.formsOf("konstrukt")], [["compact"], ["full"]], "a look without its other form yet has its own only")
+  eq([Looks.effectiveForm("classic", "full"), Looks.effectiveForm("mala", "full"), Looks.effectiveForm("axis", ""), Looks.effectiveForm("axis", "big")],
+     ["full", "compact", "full", "full"], "the form wanted when the look has it, else its own")
+  eq([Looks.otherForm("classic", "compact"), Looks.otherForm("classic", "full"), Looks.otherForm("axis", ""), Looks.otherForm("mala", "compact")],
+     ["full", "compact", "compact", "compact"], "Alt+F goes to the other form; a look with one stays")
+  eq(Looks.formView("classic", "compact"), null, "the native form is drawn as it always was: the card")
+  eq(Looks.formView("classic", "full").viewFile, "ClassicFullView.qml", "the other form is a view file of its own")
+  eq([Looks.formView("classic", "full").viewScope, Looks.formView("axis", "compact").viewScope], ["screen", "card"],
+     "a form says how it sits on the screen")
+  eq([Looks.viewFile("classic", "compact"), Looks.viewFile("classic", "full"), Looks.viewFile("axis", "full"), Looks.viewFile("axis", "compact")],
+     ["", "ClassicFullView.qml", "AxisView.qml", "AxisCompactView.qml"], "the file that draws each look in each form")
+  eq([Looks.styleForm({ form: "full" }), Looks.styleForm({ form: "big" }), Looks.styleForm({}), Looks.styleForm(null)], ["full", "", "", ""],
+     "style.json form: a form's name, or none")
+  // Alt+L keeps the form on show: only the looks that have it.
+  const cycle = (form) => { const seen = []; let l = "classic"; for (let i = 0; i < names.length; i++) { l = Looks.cycleLook(l, 1, form); seen.push(l) }; return seen }
+  eq(new Set(cycle("full")), new Set(["axis", "konstrukt", "classic"]), "full screen: Classic, Axis and Konstrukt")
+  eq(new Set(cycle("compact")), new Set(["mala", "wayfinder", "axis", "classic"]), "compact: the cards and Axis")
+  eq(Looks.cycleLook("mala", 1, "full"), "classic", "a look outside the form starts it from its first")
+  eq(Looks.cycleLook(Looks.LOOKS[Looks.LOOKS.length - 1].name, 1), "classic", "without a form, every look, wrapping")
+  // Words in quotes on a text: line, other than a catalog key, a value it is
+  // compared with, or an escaped glyph.
+  const englishIn = src => (src.match(/\btext:[^\n]*/g) || []).flatMap(line =>
+    Array.from(line.matchAll(/(===\s*|!==\s*)?"([^"\n]*)"/g))
+      .filter(m => !m[1] && /[A-Za-z]{3}/.test(m[2]) && !/^[a-z]+\.[A-Za-z.]+$/.test(m[2]) && !/\\u[0-9a-f]{4}/.test(m[2]))
+      .map(m => m[2]))
+  // And a phrase in quotes anywhere outside comments and font names: English
+  // that a binding builds over several lines.
+  const phrasesIn = src => src.split("\n").filter(l => !/^\s*\/\//.test(l) && !/[Ff]ont|console\./.test(l))
+    .map(l => l.replace(/\/\/.*$/, "")).flatMap(l => Array.from(l.matchAll(/"([^"\n]*)"/g)).map(m => m[1]))
+    .filter(t => /[A-Za-z]{2,} +[A-Za-z]{2,}/.test(t) || /^ *(of|on|in|at|ws|running|windows) *$/.test(t)
+      // One word on its own, as a title or a label would have it.
+      || /^[A-Z][a-z]{3,}$/.test(t) || /^(pinned|recent) *$/i.test(t))
+  for (const look in Looks.FORM_VIEWS)
+    for (const form in Looks.FORM_VIEWS[look]) {
+      assert(Looks.isLook(look) && Looks.FORMS.indexOf(form) >= 0 && form !== Looks.nativeForm(look), look + " " + form + " is a real look and a form it did not have")
+      const file = path.join(root, Looks.FORM_VIEWS[look][form].viewFile)
+      assert(fs.existsSync(file), look + " " + form + ": its view file exists")
+      const src = fs.readFileSync(file, "utf8")
+      assert(/^FormView \{$/m.test(src), look + " " + form + " is a FormView")
+      // It draws what the look's other form has (the grid, the key sheet,
+      // plain rows) and says which row is first on show for Alt+1…9.
+      for (const p of ["plainRows", "drawsGrid", "drawsSheet"])
+        assert(new RegExp("readonly property bool " + p + ": true").test(src), look + " " + form + " sets " + p)
+      assert(/readonly property int firstRow:/.test(src), look + " " + form + " says its first row on show")
+      for (const mark of ["formQuery", "formRow:"])
+        assert(src.indexOf('"' + mark) >= 0, look + " " + form + " marks " + mark + " for the passage")
+      // Everything it reads from itself is defined there or in FormView (an
+      // undefined one is a silent NaN in a binding, not an error).
+      const base = fs.readFileSync(path.join(root, "FormView.qml"), "utf8")
+      const own = new Set(["width", "height", "x", "y", "visible", "opacity", "children", "parent"])
+      const defined = n => own.has(n) || [src, base].some(t => new RegExp("(property [\\w<>]+ " + n + "\\b|function " + n + "\\(|id: " + n + "\\b)").test(t))
+      const used = new Set((src.match(/\bview\.([a-zA-Z]+)/g) || []).map(u => u.slice(5)))
+      for (const n of used) assert(defined(n), look + " " + form + ": view." + n + " is defined")
+      // Its text is in the display language: no English of its own on screen.
+      eq(englishIn(src).concat(phrasesIn(src)), [], look + " " + form + ": no English written into its text")
+      assert(!/KeySheet\.CHEATSHEET/.test(src), look + " " + form + ": the key sheet comes translated (KeySheet.sheetFor)")
+      assert(!/fileBarShown \|\| view\.menu\.clipboardBarShown\)/.test(src) || /appCategoryBarShown/.test(src),
+             look + " " + form + ": the Apps category bar shows like the file and clipboard bars")
+    }
+  // Axis compact: the crossing never moves (not on the first key, not with the
+  // result count), the query and the row at the crossing share a baseline,
+  // and System's categories are drawn inside the panel.
+  {
+    const ax = fs.readFileSync(path.join(root, "AxisCompactView.qml"), "utf8")
+    assert(/readonly property int lineY: view\.px\(\d+\)\n/.test(ax), "axis compact: the line stands at one height in every state")
+    assert(!/stageH:[^\n]*(count|listRows)/.test(ax), "axis compact: the panel's height does not follow the results")
+    assert(/y: view\.lineY - view\.rise - baselineOffset/.test(ax) && /readonly property int foot: view\.rowH - view\.rise/.test(ax),
+           "axis compact: the query and the selected row stand on one baseline")
+    assert(/drawsSystem: true/.test(ax), "axis compact: System's categories are inside the panel")
+    assert(!/font\.pixelSize: line\.sel/.test(ax), "axis compact: the selected row keeps its size")
+  }
+  for (const file of ["FormView.qml", "FormSheet.qml", "FormSystemBar.qml"]) {
+    const src = fs.readFileSync(path.join(root, file), "utf8")
+    eq(englishIn(src).concat(phrasesIn(src)), [], file + ": no English written into its text")
+    assert(!/KeySheet\.CHEATSHEET/.test(src), file + ": the key sheet comes translated")
+  }
+  const en = JSON.parse(fs.readFileSync(path.join(root, "i18n/en.json"), "utf8"))
+  eq([en["forms.compact"], en["forms.full"], en["settings.form"]], ["Compact", "Full screen", "Form"], "the forms' names are in the catalog")
+  const bar = fs.readFileSync(path.join(root, "BarWidget.qml"), "utf8")
+  assert(/key: "style:form", label: tr\("settings\.form"\), value: formName\(/.test(bar), "the bar popup's Form row is translated")
+  eq(Settings.cardPlacement({ anchorX: "center", anchorY: "top", offsetX: 0, offsetY: 0.2 }, 1000, 800, 400, 300, 10), { x: 300, y: 160 },
+     "a card-sized view stands where the card would")
+  eq(Settings.cardPlacement({ anchorX: "right", anchorY: "bottom", offsetX: 0, offsetY: 0 }, 1000, 800, 400, 300, 10), { x: 590, y: 490 },
+     "kept inside the screen's margin")
+  assert(KeySheet.CHEATSHEET.some(g => g.keys.some(k => k[0] === "alt F")), "the key sheet has Alt+F")
+}
+
+// Forms: the passage (Menu.qml, FormMotion.qml)
+{
+  const fs = require("fs")
+  const menuQml = fs.readFileSync(path.join(root, "Menu.qml"), "utf8")
+  const motion = fs.readFileSync(path.join(root, "FormMotion.qml"), "utf8")
+  assert(/if \(event\.key === Qt\.Key_F\) return event\.isAutoRepeat \|\| root\.switchFormKey\(\)/.test(menuQml), "Alt+F changes form, once while it is held")
+  assert(/settingsStore\.saveStyle\("form", root\.formSetting\)/.test(menuQml), "the form is saved when the menu closes")
+  // Alt+F's hint stays with the launcher: a picker summoned over it starts clean.
+  assert(/function openDmenu\(payload\) \{\n\s*requestSerial \+= 1\n\s*root\.leaveLauncher\(\)/.test(menuQml)
+         && /function openKeybindings\(\) \{\n\s*requestSerial \+= 1\n\s*root\.leaveLauncher\(\)/.test(menuQml)
+         && /function leaveLauncher\(\) \{[^}]*root\.positionHint = ""\s*root\.dropPassage\(\)/.test(menuQml),
+         "a picker does not carry the launcher's hint, nor a change of form under way")
+  assert(/if \(opened\) return\n\s*root\.dropPassage\(\)/.test(menuQml), "closing ends a change of form")
+  // The view built ahead: a Loader turned synchronous while it compiles loses
+  // the properties it was given, so one not ready is put again.
+  assert(/function put\(f, ahead\) \{[^}]*viewSlot\.source = ""\n\s*viewSlot\.asynchronous = ahead/.test(menuQml) && !/\.asynchronous = false/.test(menuQml) && /status !== Loader\.Ready\)\) lookViewLoader\.slot\(hit\)\.put\(file, false\)/.test(menuQml),
+         "a view still being built, or one that failed, is built again")
+  // A form or look changed while the menu was closed (the bar popup) is read
+  // before the menu shows, so its first frame is not the old one.
+  const store = fs.readFileSync(path.join(root, "SettingsStore.qml"), "utf8")
+  assert(/visible: root\.opened && root\.rowsLoaded && !root\.styleWait/.test(menuQml), "the panel waits for a style.json read")
+  assert(/settingsStore\.loadStyle\(\)\n[^]*?root\.styleWait = settingsStore\.styleReading/.test(menuQml), "opening waits only while a read is under way")
+  assert(/Timer \{ id: styleWaitEnd; interval: \d+; onTriggered: root\.styleWait = false \}/.test(menuQml), "a read that hangs stops holding it")
+  assert(/store\.applyStyle\(styleReadOut\.text, exitCode, exitStatus\)\n\s*store\.menu\.styleWait = false/.test(store), "the read lets go once applied")
+  // Nothing is scaled for good: copies of the text fly, the forms stand at
+  // their own size; only x, y, scale, rotation and opacity animate.
+  assert(!/Scale \{/.test(menuQml) && !/Scale \{/.test(motion), "no Scale transform")
+  assert(!/layer\.enabled/.test(motion), "the passage renders no layers")
+  // The hand-off: the ground never lets the desktop through as the new form
+  // comes in, the new form is read only once it stands still, and the copies
+  // are drawn as the parts they stand for.
+  assert(!/opacity: 1 - formMotionLayer\.reveal/.test(menuQml), "the ground does not fade out under the incoming form")
+  assert(!/formMotionLayer\.start\(\)/.test(menuQml), "the new form is never read the moment it comes on show")
+  assert(/if \(reading !== motion\.lastReading && motion\.tries < 30\)/.test(motion), "it is read once two readings agree")
+  assert(/formMotionLayer\.prime\(\)/.test(menuQml) && /id: refine/.test(motion) && /running: motion\.active && !motion\.waiting && !motion\.turned && motion\.p < 0\.3/.test(motion),
+         "the flight starts at once and corrects its destinations while the parts are near their start")
+  // The full screen stays covered until the passage ends: a view may have no
+  // ground of its own. And the card keeps its height under Alt+F's hint.
+  assert(/opacity: box\.whole \? 1 : r >= 1 \? 0/.test(menuQml), "the ground covers a full screen to the end")
+  assert(/footer\.hinting \? Math\.max\(footer\.keysHeight/.test(menuQml), "a hint keeps the keycaps' height")
+  // A shrinking ground sets off with the last part and is slower than any.
+  assert(/readonly property real ground: motion\.lead \+ 8 \* motion\.step/.test(motion)
+         && /motion\.settle\(motion\.clamp\(\(p - motion\.ground\) \/ \(motion\.span \+ 0\.02\)\)\)/.test(motion),
+         "no part is left outside a closing ground")
+  // The hand-over keeps a word's brightness: copy and real part together are
+  // as opaque as the part alone. And a route longer than the list's window is
+  // read by the part of it you see.
+  assert(/function part\(a, s\) \{ return s <= 0 \? 1 : s >= 1 \? 0 : a >= 0\.999 \? 1 : \(1 - s\) \/ \(1 - a \* s\) \}/.test(motion), "a copy gives way to as much of the part as shows")
+  assert(/if \(name === "formRoute"\) \{\s*var rt = inView\(item\)/.test(motion), "a long route is still read")
+  for (const k of ["r.caps = ", "r.spacing = ", "r.alpha = ", "r.cut = "])
+    assert(motion.indexOf(k) >= 0, "a copy carries " + k.slice(2, -3))
+  assert(/clip: true/.test(motion) && /bleed/.test(motion), "copies fly inside the ground")
+  // The other form is built ahead, and sits out typing and tab changes.
+  assert(/ViewSlot \{ id: slotA; index: 0 \}/.test(menuQml) && /ViewSlot \{ id: slotB; index: 1 \}/.test(menuQml), "two view slots")
+  assert(/function onFilterTextChanged\(\) \{ lookViewLoader\.letGo\(\) \}/.test(menuQml)
+         && /function onActiveTabChanged\(\) \{ lookViewLoader\.letGo\(\) \}/.test(menuQml)
+         && /function onAltHeldChanged\(\) \{ if \(root\.altHeld\) lookViewLoader\.spareFollows = true \}/.test(menuQml),
+         "the view built ahead has rows only from Alt going down until you type or change tab")
+  assert(/value: viewSlot\.follows \? displayModel : lookViewLoader\.noRows/.test(menuQml), "a view without them has none")
+  // Its entrance plays when the menu opens, not when a change of form brings it in.
+  const axis = fs.readFileSync(path.join(root, "AxisView.qml"), "utf8")
+  assert(/if \(axis\.menu\.viewEntering\(axis\)\) axis\.drawLines\(\)/.test(axis), "Axis draws its lines in only as the menu opens")
 }
 
 console.log(pass + " passed, " + fail + " failed")

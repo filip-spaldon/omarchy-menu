@@ -130,6 +130,7 @@ Panel {
   // (Menu.qml, Strings.js); `strings` is what the JS models take.
   Translations { id: omniCatalog; directory: Qt.resolvedUrl("i18n") }
   function tr(key, english) { return Strings.translate(key, english, I18n.t, omniCatalog.t) }
+  function formName(form) { return form === "full" ? tr("forms.full") : tr("forms.compact") }
   function trn(key, count, english) { return Strings.translatePlural(key, count, english, I18n.tn, omniCatalog.tn) }
   readonly property var strings: ({ t: root.tr, tn: root.trn, number: I18n.formatNumber })
 
@@ -225,6 +226,9 @@ Panel {
       // Alt+arrows move the card from the menu itself; this cycles the presets.
       row({ key: "style:position", label: tr("settings.position"), value: Settings.positionLabel(Settings.stylePosition(sty), root.strings), adjust: true, enabled: styleValid })
       row({ key: "style:look", label: tr("settings.look"), value: Looks.lookLabel(Looks.styleLook(sty)), adjust: true, enabled: styleValid })
+      // The look's forms; a look with one form yet shows it and stays.
+      row({ key: "style:form", label: tr("settings.form"), value: formName(Looks.effectiveForm(Looks.styleLook(sty), Looks.styleForm(sty))),
+            adjust: Looks.formsOf(Looks.styleLook(sty)).length > 1, enabled: styleValid })
       row({ key: "style:pickerHeight", label: tr("settings.pickerHeight"), value: percent(Settings.styleNumber(sty, "pickerHeight")), adjust: true, enabled: styleValid })
       row({ key: "style:tabSlide", label: tr("settings.tabAnimation"), value: onOff(tabSlideOn), toggle: true, enabled: styleValid })
     } else if (id === "ai") {
@@ -316,7 +320,12 @@ Panel {
     else if (key === "openTab") setState("openTab", Settings.cycle(Settings.OPEN_TABS, openTab, direction))
     else if (key === "cursorStyle") setState("cursorStyle", Settings.cycle(Settings.CURSOR_STYLES, cursorStyle, direction))
     else if (key === "style:position") setPosition(Settings.cyclePosition(Settings.stylePosition(sty), direction))
-    else if (key === "style:look") setStyle("look", Looks.cycleLook(Looks.styleLook(sty), direction))
+    else if (key === "style:look") {
+      // Among the looks that have the form on show, as Alt+L does.
+      var shown = Looks.effectiveForm(Looks.styleLook(sty), Looks.styleForm(sty))
+      setStyle("look", Looks.cycleLook(Looks.styleLook(sty), direction, shown))
+      if (Looks.styleForm(sty) !== shown) setStyle("form", shown)
+    } else if (key === "style:form") setStyle("form", Looks.otherForm(Looks.styleLook(sty), Looks.styleForm(sty)))
     else if (key.indexOf("style:") === 0) {
       var name = key.slice(6)
       setStyle(name, Settings.stepNumber(Settings.styleNumber(sty, name), Settings.STYLE_RANGES[name], direction))

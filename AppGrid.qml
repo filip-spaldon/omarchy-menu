@@ -12,6 +12,10 @@ GridView {
   required property var menu
 
   readonly property int columns: Math.max(1, Math.floor(width / cellWidth))
+  // A view can leave out the pinned strip's tint and outline, and fade each
+  // row of tiles (rowOpacity(row) -> opacity), to match its own language.
+  property bool pinnedFrame: true
+  property var rowOpacity: null
 
   cellWidth: Math.max(1, Math.min(grid.menu.tileWidth, parent ? parent.width : 100000))
   cellHeight: grid.menu.tileHeight
@@ -25,7 +29,7 @@ GridView {
     parent: grid.contentItem
     z: -1
     menu: grid.menu
-    visible: grid.menu.pinnedCount > 0
+    visible: grid.pinnedFrame && grid.menu.pinnedCount > 0
     width: grid.columns * grid.cellWidth
     height: Math.ceil(grid.menu.pinnedCount / grid.columns) * grid.cellHeight
   }
@@ -41,6 +45,7 @@ GridView {
 
     width: grid.cellWidth
     height: grid.cellHeight
+    opacity: grid.rowOpacity ? grid.rowOpacity(Math.floor(cell.index / grid.columns)) : 1
 
     // Centred in its cell, so the pinned strip's outline sits evenly
     // around its tiles. The strip's empty cells draw nothing. The tile is
