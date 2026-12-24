@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import select
 import signal
+import shutil
 import subprocess
 import tempfile
 import time
@@ -331,9 +332,12 @@ class KeybindingRecordsTests(unittest.TestCase):
     SCRIPT = subprocess.check_output(["node", "-e",
         "process.stdout.write(require('./MenuModel.js').keybindingsRecordsScript())"], cwd=ROOT, text=True)
 
-    def collect(self, helper_body, timeout=25):
+    def collect(self, helper_body, timeout=25, knows_records=True):
         with tempfile.TemporaryDirectory() as tmp:
             fake = Path(tmp) / "omarchy-menu-keybindings"
+            if knows_records:
+                # As on Omarchy 4.6: --records prints the list.
+                helper_body = 'if [[ $1 == --records ]]; then\n' + helper_body + '\nfi'
             fake.write_text("#!/bin/bash\n" + helper_body + "\n")
             fake.chmod(0o700)
             env = dict(os.environ, PATH=tmp + ":" + os.environ["PATH"])
@@ -368,6 +372,44 @@ class KeybindingRecordsTests(unittest.TestCase):
         # but the list is not.
         self.assertIsNone(self.collect(
             "pad=$(printf '%*s' 1048566 ''); printf 'K\\texec\\tcmd%s\\nL\\texec\\tmore\\n' \"$pad\""))
+
+    def test_helper_without_records_is_never_run(self):
+        # Omarchy 4.5: the helper knows only --print, and anything else opens
+        # the keybindings picker on screen. It must not be run at all.
+        with tempfile.TemporaryDirectory() as tmp:
+            opened = Path(tmp) / "picker-opened"
+            self.assertIsNone(self.collect(
+                "if [[ $1 == --print ]]; then printf 'K\\texec\\tcmd\\n'; else touch %s; printf 'K\\texec\\tcmd\\n'; fi" % opened,
+                knows_records=False))
+            self.assertFalse(opened.exists())
+
+    def run_with_path(self, entries):
+        """The records script with PATH holding only the tools it uses (and
+        `entries`: name -> file), so no installed helper is ever reached."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for tool in ("timeout", "head", "wc", "grep", "printf", "cat"):
+                found = shutil.which(tool)
+                if found: os.symlink(found, os.path.join(tmp, tool))
+            for name, target in entries.items():
+                os.symlink(target, os.path.join(tmp, name))
+            env = dict(os.environ, PATH=tmp)
+            return subprocess.run(["/bin/bash", "-c", self.SCRIPT], capture_output=True, text=True, env=env, timeout=10)
+
+    def test_missing_helper_is_not_an_error(self):
+        p = self.run_with_path({})
+        self.assertEqual(p.returncode, 1)
+        self.assertEqual(p.stdout, "")
+        self.assertEqual(p.stderr, "")
+
+    def test_symlinked_helper_is_read(self):
+        # Omarchy's layout: the helper on PATH is a symlink to the script.
+        with tempfile.TemporaryDirectory() as real:
+            script = Path(real) / "omarchy-menu-keybindings"
+            script.write_text("#!/bin/bash\nif [[ $1 == --records ]]; then printf 'K\\texec\\tcmd\\n'; fi\n")
+            script.chmod(0o700)
+            p = self.run_with_path({"omarchy-menu-keybindings": str(script)})
+        self.assertEqual(p.returncode, 0)
+        self.assertTrue(p.stdout.startswith("K\texec\tcmd\n"))
 
     def test_cut_record_cannot_be_run(self):
         entries = self.collect("printf 'A   → One\\texec\\tone\\nB   → Two\\texec'")

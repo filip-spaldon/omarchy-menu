@@ -690,10 +690,18 @@ var KEYBINDINGS_RECORDS_LIMIT = 1048576
 var KEYBINDINGS_RECORDS_END = "__OMNI_KEYBINDINGS_END__"
 
 function keybindingsRecordsScript() {
+  // Only a helper that knows --records (Omarchy 4.6 and later) is run. An
+  // older one takes any other argument as "show the menu" and opens the
+  // keybindings picker on screen, which this read, made on its own at start
+  // and on every layout switch, must never do. Without it the list stays
+  // empty, as before 4.6. The check reads the helper's text: a symlink to it
+  // is followed; a wrapper that only execs it, or an old helper that merely
+  // mentions the flag, would fool it (Omarchy installs neither).
   // The x after the pipe keeps $(...) from dropping trailing newlines, which
   // would hide a cut that fell just after one.
   return "set -o pipefail\n"
-    + "out=$(timeout -k 1 15 omarchy-menu-keybindings --records 2>/dev/null | head -c " + (KEYBINDINGS_RECORDS_LIMIT + 1) + " && printf x) || exit 1\n"
+    + "helper=$(type -P omarchy-menu-keybindings) && grep -qsF -e --records \"$helper\" || exit 1\n"
+    + "out=$(timeout -k 1 15 \"$helper\" --records 2>/dev/null | head -c " + (KEYBINDINGS_RECORDS_LIMIT + 1) + " && printf x) || exit 1\n"
     + "out=${out%x}\n"
     + "(( $(printf %s \"$out\" | wc -c) <= " + KEYBINDINGS_RECORDS_LIMIT + " )) || exit 1\n"
     + "printf '%s\\n%s\\n' \"$out\" " + KEYBINDINGS_RECORDS_END + "\n"
