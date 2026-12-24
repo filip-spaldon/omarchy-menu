@@ -20,7 +20,7 @@ function cheatsheet(strings, withCategory) {
   var t = translator(strings)
   var category = withCategory === false ? [] : [[CATEGORY_KEY, t("keys.category", "category")]]
   return [
-    { title: t("keySheet.anywhere", "Anywhere"), keys: [["↑ ↓", t("keys.move", "move")], ["↵", t("keys.open", "open")], ["alt 1…9", t("keys.openRow", "open that row")], ["⇥ / shift ⇥", t("keys.nextPreviousTab", "next / previous tab")], ["^1…9", t("keys.tabByPosition", "tab by position (hold ^ to see)")], ["esc", t("keys.clearThenClose", "clear, then close")], ["ai …", t("keys.askTheAi", "ask the AI")], ["/", t("keys.commands", "commands")], ["alt L / alt shift L", t("keys.nextPreviousLook", "next / previous look")], ["^?", t("keys.thisSheet", "this sheet")]] },
+    { title: t("keySheet.anywhere", "Anywhere"), keys: [["↑ ↓ / ^K ^J", t("keys.move", "move")], ["↵", t("keys.open", "open")], ["alt 1…9", t("keys.openRow", "open that row")], ["⇥ / shift ⇥", t("keys.nextPreviousTab", "next / previous tab")], ["^1…9", t("keys.tabByPosition", "tab by position (hold ^ to see)")], ["esc", t("keys.clearThenClose", "clear, then close")], ["ai …", t("keys.askTheAi", "ask the AI")], ["/", t("keys.commands", "commands")], ["alt L / alt shift L", t("keys.nextPreviousLook", "next / previous look")], ["^?", t("keys.thisSheet", "this sheet")]] },
     { title: t("keySheet.cardPosition", "Where the card sits"), keys: [["alt ← → ↑ ↓", t("keys.moveIt", "move it")], ["alt shift ← → ↑ ↓", t("keys.nudgeIt", "nudge it")], ["alt 0", t("keys.backToDefault", "back to the default")]] },
     { title: t("keySheet.filesFolders", "Files and folders"), keys: [["alt ↵", t("keys.openTheFolder", "open the folder")], ["^C", t("keys.copyThePath", "copy the path")], ["^T", t("keys.terminalThere", "terminal there")], ["^F / ^S / ^L", t("keys.typeSortLimit", "type / sort / limit")], ["^R", t("keys.whereRoots", "where (search roots)")]] },
     { title: t("keySheet.appsSystem", "Apps and System"), keys: [["shift ↵", t("keys.newWindow", "new window")], ["^P", t("keys.pinOrUnpin", "pin or unpin")], ["^shift ← →", t("keys.moveAPin", "move a pin")], ["^G", t("keys.listOrGrid", "list or grid")]].concat(category, [["del", t("keys.uninstall", "uninstall")], ["→ / ←", t("keys.intoOutOfMenu", "into / out of a menu")], ["^↑ ^↓", t("keys.nextSystemMatch", "next System match")]]) },
@@ -138,6 +138,15 @@ function typesCharacter(text, modifiers) {
   return code >= 32 && code !== 127 && (heldModifiers(modifiers) & ~SHIFT_MODIFIER) === 0
 }
 
+// Ctrl+J and Ctrl+K are Down and Up for hands that stay on the letters: 1, -1,
+// or 0 for any other key.
+var KEY_J = 0x4a
+var KEY_K = 0x4b
+function letterArrow(key, modifiers) {
+  if (heldModifiers(modifiers) !== CONTROL_MODIFIER) return 0
+  return key === KEY_J ? 1 : key === KEY_K ? -1 : 0
+}
+
 // Alt+1…9 picks the row shown with that number: the n-th row from the top of
 // what is visible. Returns the row index, or -1.
 function rowForNumber(firstVisible, count, n) {
@@ -169,6 +178,7 @@ if (typeof module !== "undefined") {
     tabNumber: tabNumber,
     ctrlAlone: ctrlAlone,
     heldModifiers: heldModifiers,
-    typesCharacter: typesCharacter
+    typesCharacter: typesCharacter,
+    letterArrow: letterArrow
   }
 }
