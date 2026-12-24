@@ -117,10 +117,25 @@ function tabNumber(index) {
 // Holding Ctrl alone shows the tab numbers: a Ctrl press with no other
 // modifier down. Qt key and modifier codes, so this runs under node too.
 var KEY_CONTROL = 0x01000021
+var SHIFT_MODIFIER = 0x02000000
 var CONTROL_MODIFIER = 0x04000000
 var KEYPAD_MODIFIER = 0x20000000
 function ctrlAlone(key, modifiers) {
   return key === KEY_CONTROL && (modifiers & ~(CONTROL_MODIFIER | KEYPAD_MODIFIER)) === 0
+}
+
+// A key's modifiers without the keypad's: Qt marks every key of the numeric
+// keypad with one of its own, though nothing is held down.
+function heldModifiers(modifiers) {
+  return modifiers & ~KEYPAD_MODIFIER
+}
+
+// Does this key press type a character? One printable character, with
+// nothing held but Shift.
+function typesCharacter(text, modifiers) {
+  if (!text || text.length !== 1) return false
+  var code = text.charCodeAt(0)
+  return code >= 32 && code !== 127 && (heldModifiers(modifiers) & ~SHIFT_MODIFIER) === 0
 }
 
 // Alt+1…9 picks the row shown with that number: the n-th row from the top of
@@ -152,6 +167,8 @@ if (typeof module !== "undefined") {
     coreKeys: coreKeys,
     footerText: footerText,
     tabNumber: tabNumber,
-    ctrlAlone: ctrlAlone
+    ctrlAlone: ctrlAlone,
+    heldModifiers: heldModifiers,
+    typesCharacter: typesCharacter
   }
 }
