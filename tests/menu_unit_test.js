@@ -2125,6 +2125,18 @@ eq(KeySheet.closesSheet(0x01000023), false, "Alt alone leaves the key sheet open
 eq(KeySheet.closesSheet(0x01000053), false, "Super alone leaves the key sheet open")
 eq(KeySheet.closesSheet(0x01000000), true, "Esc closes the key sheet")
 eq(KeySheet.closesSheet(0x41), true, "a letter closes the key sheet")
+// Qt marks every key of the numeric keypad (0x20000000); that is not a held key.
+eq(KeySheet.typesCharacter("5", 0), true, "a digit types")
+eq(KeySheet.typesCharacter("5", 0x20000000), true, "a keypad digit types too")
+eq(KeySheet.typesCharacter("+", 0x20000000 | 0x02000000), true, "a keypad key with Shift types")
+eq(KeySheet.typesCharacter("5", 0x20000000 | 0x04000000), false, "Ctrl with a keypad digit is a shortcut")
+eq(KeySheet.typesCharacter("5", 0x20000000 | 0x08000000), false, "Alt with a keypad digit is a shortcut")
+eq(KeySheet.typesCharacter("a", 0x10000000), false, "Super with a letter is a shortcut")
+eq(KeySheet.typesCharacter("", 0x20000000), false, "a keypad arrow types nothing")
+eq(KeySheet.typesCharacter("\r", 0x20000000), false, "the keypad's Enter types nothing")
+eq(KeySheet.typesCharacter("\x7f", 0), false, "Delete types nothing")
+eq(KeySheet.heldModifiers(0x20000000), 0, "a keypad key alone holds nothing")
+eq(KeySheet.heldModifiers(0x20000000 | 0x04000000), 0x04000000, "Ctrl stays held on a keypad key")
 assert(KeySheet.CHEATSHEET.every(g => g.title && g.keys.length > 0 && g.keys.every(k => k.length === 2)), "every key sheet group has keys and descriptions")
 {
   // One sheet, every look: the card's panel and both views read CHEATSHEET.

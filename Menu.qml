@@ -2842,7 +2842,6 @@ Item {
   // Keys while a field is focused. Returns false for anything that should
   // fall through to the menu: Enter, Ctrl+1..7, Ctrl+Tab, paste, Ctrl+U.
   function handleFormKey(event) {
-    var plain = event.modifiers === Qt.NoModifier || event.modifiers === Qt.ShiftModifier
     if ((event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) && !(event.modifiers & Qt.ControlModifier)) {
       root.moveFormField(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) ? -1 : 1)
       return true
@@ -2855,7 +2854,7 @@ Item {
       root.applyFormEdit((event.modifiers & Qt.ControlModifier) ? "" : root.focusedFieldText().slice(0, -1))
       return true
     }
-    if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && event.modifiers === Qt.NoModifier) {
+    if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && KeySheet.heldModifiers(event.modifiers) === Qt.NoModifier) {
       var field = root.answerForm.fields[root.formField]
       var next = MenuModel.cycleFormValue(field.kind, root.focusedFieldText(), event.key === Qt.Key_Up ? 1 : -1)
       if (!next) return false
@@ -2864,7 +2863,7 @@ Item {
       root.formFresh = true
       return true
     }
-    if (plain && event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127) {
+    if (KeySheet.typesCharacter(event.text, event.modifiers)) {
       root.applyFormEdit(root.formFresh ? event.text : root.focusedFieldText() + event.text)
       return true
     }
@@ -4415,7 +4414,7 @@ Item {
             } else if (root.cursorActive) root.activateIndex(root.selectedIndex, false, (event.modifiers & Qt.ShiftModifier) !== 0)
             else if (!root.showingCommandHints) root.settleCursor()
             event.accepted = true
-          } else if (event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127 && (event.modifiers === Qt.NoModifier || event.modifiers === Qt.ShiftModifier)) {
+          } else if (KeySheet.typesCharacter(event.text, event.modifiers)) {
             root.setFilter(root.filterText + event.text)
             event.accepted = true
           }
