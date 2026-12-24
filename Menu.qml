@@ -4160,7 +4160,8 @@ Item {
         }
       }
 
-      MouseArea { anchors.fill: parent; onClicked: {} }
+      // Not under a full-screen view: the card is not drawn there.
+      MouseArea { anchors.fill: parent; enabled: !root.overlayActive; onClicked: {} }
 
       Item {
         id: keyCatcher
@@ -4423,6 +4424,9 @@ Item {
         ConfirmDialog {
           id: deleteConfirm
 
+          // Over the card, or over the full-screen view that covers it (its
+          // keys come from keyCatcher either way).
+          parent: root.overlayActive ? dialogLayer : keyCatcher
           anchors.fill: parent
           opened: root.deleteConfirmOpen
           z: 10
@@ -4443,6 +4447,8 @@ Item {
       Flickable {
         id: cardContent
         clip: true
+        // Under a full-screen view the pointer is the view's.
+        enabled: !root.overlayActive
         contentWidth: width
         contentHeight: contentColumn.implicitHeight
         interactive: contentHeight > height + 1
@@ -5219,5 +5225,8 @@ Item {
         function onLookViewChanged() { lookViewLoader.load() }
       }
     }
+
+    // The uninstall dialog, over a full-screen view.
+    Item { id: dialogLayer; anchors.fill: parent; z: 30 }
   }
 }
