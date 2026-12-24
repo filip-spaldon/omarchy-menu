@@ -676,9 +676,7 @@ The controllers own no UI and reach the menu only through their `menu`
 property.
 
 ```bash
-node tests/menu_unit_test.js
-node tests/ai_unit_test.js
-node tests/i18n_test.js
+tests/run.sh
 ```
 
 [Development and integration notes](docs/development.md) describe the inherited
