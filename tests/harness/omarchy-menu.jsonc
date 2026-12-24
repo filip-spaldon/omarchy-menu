@@ -1,0 +1,18 @@
+{
+  // A small menu for the tests, in Omarchy's format: the shipped one changes
+  // with every release, and a test should not.
+  "apps": { "label": "Apps", "provider": "apps" },
+  "learn": { "label": "Learn" },
+  "learn.keybindings": { "label": "Keybindings", "action": "stand-in keybindings" },
+  "setup": { "label": "Setup", "aliases": ["settings"] },
+  "setup.audio": { "label": "Audio", "action": "stand-in audio" },
+  "setup.firewall": { "label": "Firewall", "action": "stand-in firewall", "aliases": ["ufw"] },
+  "install": { "label": "Install" },
+  "install.browser": { "label": "Browser" },
+  "install.browser.firefox": { "label": "Firefox", "action": "stand-in install firefox" },
+  "update": { "label": "Update" },
+  "update.firmware": { "label": "Firmware", "action": "stand-in firmware" },
+  "system": { "label": "System", "aliases": ["power-menu"] },
+  "system.lock": { "label": "Lock", "action": "stand-in lock" },
+  "system.reboot": { "label": "Reboot", "action": "stand-in reboot", "aliases": ["restart"] }
+}
