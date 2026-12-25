@@ -2254,6 +2254,11 @@ eq(KeySheet.closesSheet(0x41), true, "a letter closes the key sheet")
 eq([0x4a, 0x4b, 0x4c].map(key => KeySheet.letterArrow(key, 0x04000000)), [1, -1, 0], "Ctrl+J is Down, Ctrl+K is Up, Ctrl+L neither")
 eq([0, 0x02000000, 0x08000000, 0x04000000 | 0x02000000, 0x10000000].map(held => KeySheet.letterArrow(0x4a, held)), [0, 0, 0, 0, 0],
    "J without Ctrl, or with another key held, is not Down")
+eq([0x48, 0x4c, 0x4a].map(key => KeySheet.letterSide(key, 0x04000000)), [-1, 1, 0], "Ctrl+H is Left, Ctrl+L is Right, Ctrl+J neither")
+eq([0, 0x02000000, 0x08000000, 0x04000000 | 0x02000000, 0x10000000].map(held => KeySheet.letterSide(0x4c, held)), [0, 0, 0, 0, 0],
+   "L without Ctrl, or with another key held, is not Right")
+eq([0x48, 0x4c, 0x4a].map(key => KeySheet.tabStep(key, 0x06000000)), [-1, 1, 0], "Ctrl+Shift+H is the tab before, Ctrl+Shift+L the next")
+eq([0, 0x02000000, 0x04000000, 0x0e000000].map(held => KeySheet.tabStep(0x4c, held)), [0, 0, 0, 0], "only with Ctrl and Shift, and nothing else")
 // Qt marks every key of the numeric keypad (0x20000000); that is not a held key.
 eq(KeySheet.typesCharacter("5", 0), true, "a digit types")
 eq(KeySheet.typesCharacter("5", 0x20000000), true, "a keypad digit types too")

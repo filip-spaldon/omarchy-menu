@@ -81,6 +81,76 @@ class Search(unittest.TestCase):
         self.assertEqual((m.prop("opened"), m.prop("filterText"), m.rows()), (True, "", []))
 
 
+class LetterArrows(unittest.TestCase):
+    """Ctrl+H and Ctrl+L do what Left and Right do."""
+
+    def walk(self, keys, setup, **fixtures):
+        """What the menu shows after each key."""
+        m = setup(Menu(clients=WINDOWS, **fixtures).open())
+        seen = []
+        for key in keys:
+            m.press(key)
+            seen.append((m.prop("opened"), m.prop("activeTab"), m.prop("selectedIndex"), m.prop("systemPane"),
+                         m.prop("systemCategoryIndex"), m.prop("deleteConfirmOpen"), m.prop("filterText"),
+                         m.labels(), m.launched()))
+        return seen
+
+    def same(self, arrows, setup, **fixtures):
+        letters = [{"Left": "Ctrl+H", "Right": "Ctrl+L"}.get(key, key) for key in arrows]
+        seen = self.walk(arrows, setup, **fixtures)
+        self.assertEqual(self.walk(letters, setup, **fixtures), seen)
+        return seen
+
+    def test_in_the_apps_grid(self):
+        for look in ("classic", "axis", "konstrukt"):
+            with self.subTest(look=look):
+                seen = self.same(["Right", "Right", "Left"], lambda m: m.press("Ctrl+2"), look=look, state={"appsView": "grid"})
+                self.assertEqual(len({step[2] for step in seen}), 2)
+
+    def test_along_the_app_tiles_of_all(self):
+        seen = self.same(["Right", "Right", "Left"], lambda m: m.type("fire"), state={"allAppsView": "grid"})
+        self.assertEqual([step[2] for step in seen], [1, 2, 1])
+
+    def test_into_and_out_of_a_system_menu(self):
+        seen = self.same(["Right", "Left"], lambda m: m.open(menu="system"))
+        self.assertNotEqual(seen[0], seen[1])
+
+    def test_on_a_row_right_opens_it(self):
+        seen = self.same(["Right"], lambda m: m.type("firew"))
+        self.assertEqual((seen[0][0], len(seen[0][-1])), (False, 1))
+
+    def test_in_the_uninstall_dialog(self):
+        # Uninstall is preselected; one step to the side is Cancel.
+        def removed(*keys):
+            m = Menu().open().type("firew").press("Delete")
+            for key in keys:
+                m.press(key)
+            self.assertFalse(m.prop("deleteConfirmOpen"))
+            return any("remove-launcher-entry" in command for command in m.launched())
+        self.assertTrue(removed("Enter"))
+        for key in ("Left", "Ctrl+H", "Ctrl+L"):
+            self.assertFalse(removed(key, "Enter"), key)
+
+    def test_with_shift_they_go_through_the_tabs(self):
+        def tabs(keys):
+            m = Menu().open().type("fire")
+            return [(m.press(key).prop("activeTab"), m.prop("filterText")) for key in keys]
+        count = len(Menu().prop("orderedTabs"))
+        there, back = tabs(["Ctrl+Shift+L"] * count), tabs(["Ctrl+Shift+H"] * count)
+        self.assertEqual(there, tabs(["Tab"] * count))
+        self.assertEqual(there[-1], ("all", "fire"))  # once around
+        self.assertEqual([tab for tab, _ in back[:-1]], [tab for tab, _ in there[:-1]][::-1])
+
+    def test_ctrl_l_stays_the_result_limit_in_files(self):
+        m = Menu().open()
+        while m.prop("activeTab") != "files":
+            m.press("Tab")
+        m.type("fire")
+        shown = {len(m.press("Ctrl+L").rows()) for _ in range(5)}  # once around the limits
+        self.assertTrue(m.prop("opened"))
+        self.assertLessEqual({15, 30}, shown)
+
+
 if __name__ == "__main__":
     try:
         unittest.main()

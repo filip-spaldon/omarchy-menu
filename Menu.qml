@@ -4192,9 +4192,16 @@ Item {
             root.altHeld = root.tabsActive
             return
           }
+          // Ctrl+H and Ctrl+L go wherever Left and Right go. Files and Folders
+          // keep Ctrl+L for the result limit: Right only opens there, as Enter.
+          var side = KeySheet.letterSide(event.key, event.modifiers)
+          var sideKey = side < 0 ? Qt.Key_Left : side > 0 ? Qt.Key_Right : event.key
+          var isLeft = sideKey === Qt.Key_Left
+          var isRight = sideKey === Qt.Key_Right
+
           if (root.deleteConfirmOpen) {
             // Swallow the rest too, or it would type into the search line behind the dialog.
-            deleteConfirm.handleKey(event)
+            deleteConfirm.handleKey(side !== 0 ? { key: sideKey, text: "" } : event)
             event.accepted = true
             return
           }
@@ -4233,10 +4240,12 @@ Item {
           var letter = KeySheet.letterArrow(event.key, event.modifiers)
           var isUp = event.key === Qt.Key_Up || letter < 0
           var isDown = event.key === Qt.Key_Down || letter > 0
+          // Ctrl+Shift+H and Ctrl+Shift+L: Ctrl+Shift+Tab and Ctrl+Tab.
+          var tabStep = KeySheet.tabStep(event.key, event.modifiers)
 
-          if (aiCtl.isAiMode && (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)) {
+          if (aiCtl.isAiMode && (tabStep !== 0 || event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)) {
             // In AI mode the bar holds agents, not tabs.
-            aiCtl.cycleAiAgent(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) ? -1 : 1)
+            aiCtl.cycleAiAgent(tabStep !== 0 ? tabStep : event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) ? -1 : 1)
             event.accepted = true
           } else if (aiCtl.isAiMode && (event.modifiers & Qt.ControlModifier)
                      && event.key >= Qt.Key_1 && event.key < Qt.Key_1 + aiCtl.aiAgents.length) {
@@ -4250,12 +4259,12 @@ Item {
             // next tab. Ctrl+Tab and Ctrl+1..7 still switch tabs.
             root.enterForm(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier))
             event.accepted = true
-          } else if (root.tabsActive && (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)) {
+          } else if (root.tabsActive && (tabStep !== 0 || event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)) {
             // Claimed before anything else: left alone, Tab moves QML focus
             // off the key catcher and the menu stops hearing the keyboard.
             // A "/" command answers the same on every tab, so plain Tab
             // would only switch the tab out of sight; it does nothing there.
-            var back = event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier)
+            var back = tabStep !== 0 ? tabStep < 0 : event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier)
             if (!root.commandMode || (event.modifiers & Qt.ControlModifier))
               root.setTab(Tabs.cycleTab(root.activeTab, back ? -1 : 1, root.orderedTabs))
             event.accepted = true
@@ -4269,7 +4278,7 @@ Item {
             event.accepted = true
           } else if (root.systemTwoPane && root.systemPane === "left"
                      && (isUp || isDown
-                         || event.key === Qt.Key_Right || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                         || isRight || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
             if (isUp || isDown) {
               var n = root.systemCategories.length
               if (n > 0) root.selectSystemCategory((root.systemCategoryIndex + (isDown ? 1 : -1) + n) % n)
@@ -4278,7 +4287,7 @@ Item {
             }
             event.accepted = true
           } else if (root.systemTwoPane && root.systemPane === "right"
-                     && (event.key === Qt.Key_Left || (event.key === Qt.Key_Backspace && !root.filterText))) {
+                     && (isLeft || (event.key === Qt.Key_Backspace && !root.filterText))) {
             root.systemBack()
             event.accepted = true
           } else if (aiCtl.isAiMode && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
@@ -4383,20 +4392,20 @@ Item {
                      && event.key === Qt.Key_G && event.modifiers === Qt.ControlModifier) {
             root.toggleViewForTab()
             event.accepted = true
-          } else if (root.gridActive && (event.key === Qt.Key_Left || event.key === Qt.Key_Right || isUp || isDown)) {
+          } else if (root.gridActive && (isLeft || isRight || isUp || isDown)) {
             var cols = root.gridColumns
-            root.gridMove(event.key === Qt.Key_Left ? -1 : event.key === Qt.Key_Right ? 1
+            root.gridMove(isLeft ? -1 : isRight ? 1
                           : isUp ? -cols : cols)
             event.accepted = true
           } else if (root.cursorActive && root.allTiles[root.selectedIndex]
-                     && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
+                     && (isLeft || isRight)) {
             // All's app tiles: sideways through them, stopping at either end
             // rather than going back (Left) or opening (Right) as on a row.
             root.disarmPointer()
-            root.selectedIndex = AllTiles.side(root.allTiles, root.selectedIndex, event.key === Qt.Key_Left ? -1 : 1)
+            root.selectedIndex = AllTiles.side(root.allTiles, root.selectedIndex, isLeft ? -1 : 1)
             root.revealCursor()
             event.accepted = true
-          } else if ((event.key === Qt.Key_Backspace || Util.readingKey(event) === Qt.Key_Left) && !root.filterText) {
+          } else if ((event.key === Qt.Key_Backspace || Util.readingKey({ key: sideKey }) === Qt.Key_Left) && !root.filterText) {
             // Only System has submenus to back out of.
             if (!root.tabsActive || root.activeTab === "system") root.goBack()
             event.accepted = true
@@ -4412,7 +4421,7 @@ Item {
           } else if (event.key === Qt.Key_PageDown) {
             root.select(6)
             event.accepted = true
-          } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || Util.readingKey(event) === Qt.Key_Right) {
+          } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || Util.readingKey({ key: sideKey }) === Qt.Key_Right) {
             if (root.dmenuActive) {
               if (root.mode === "input") root.applyDmenuSelection(root.filterText)
               else if (displayModel.count > 0) root.activateIndex(root.cursorActive ? root.selectedIndex : 0)

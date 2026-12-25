@@ -20,10 +20,10 @@ function cheatsheet(strings, withCategory) {
   var t = translator(strings)
   var category = withCategory === false ? [] : [[CATEGORY_KEY, t("keys.category", "category")]]
   return [
-    { title: t("keySheet.anywhere", "Anywhere"), keys: [["↑ ↓ / ^K ^J", t("keys.move", "move")], ["↵", t("keys.open", "open")], ["alt 1…9", t("keys.openRow", "open that row")], ["⇥ / shift ⇥", t("keys.nextPreviousTab", "next / previous tab")], ["^1…9", t("keys.tabByPosition", "tab by position (hold ^ to see)")], ["esc", t("keys.clearThenClose", "clear, then close")], ["ai …", t("keys.askTheAi", "ask the AI")], ["/", t("keys.commands", "commands")], ["alt L / alt shift L", t("keys.nextPreviousLook", "next / previous look")], ["^?", t("keys.thisSheet", "this sheet")]] },
+    { title: t("keySheet.anywhere", "Anywhere"), keys: [["↑ ↓ / ^K ^J", t("keys.move", "move")], ["↵", t("keys.open", "open")], ["alt 1…9", t("keys.openRow", "open that row")], ["⇥ / shift ⇥", t("keys.nextPreviousTab", "next / previous tab")], ["^shift L / ^shift H", t("keys.nextPreviousTab", "next / previous tab")], ["^1…9", t("keys.tabByPosition", "tab by position (hold ^ to see)")], ["esc", t("keys.clearThenClose", "clear, then close")], ["ai …", t("keys.askTheAi", "ask the AI")], ["/", t("keys.commands", "commands")], ["alt L / alt shift L", t("keys.nextPreviousLook", "next / previous look")], ["^?", t("keys.thisSheet", "this sheet")]] },
     { title: t("keySheet.cardPosition", "Where the card sits"), keys: [["alt ← → ↑ ↓", t("keys.moveIt", "move it")], ["alt shift ← → ↑ ↓", t("keys.nudgeIt", "nudge it")], ["alt 0", t("keys.backToDefault", "back to the default")]] },
     { title: t("keySheet.filesFolders", "Files and folders"), keys: [["alt ↵", t("keys.openTheFolder", "open the folder")], ["^C", t("keys.copyThePath", "copy the path")], ["^T", t("keys.terminalThere", "terminal there")], ["^F / ^S / ^L", t("keys.typeSortLimit", "type / sort / limit")], ["^R", t("keys.whereRoots", "where (search roots)")]] },
-    { title: t("keySheet.appsSystem", "Apps and System"), keys: [["shift ↵", t("keys.newWindow", "new window")], ["^P", t("keys.pinOrUnpin", "pin or unpin")], ["^shift ← →", t("keys.moveAPin", "move a pin")], ["^G", t("keys.listOrGrid", "list or grid")]].concat(category, [["del", t("keys.uninstall", "uninstall")], ["→ / ←", t("keys.intoOutOfMenu", "into / out of a menu")], ["^↑ ^↓", t("keys.nextSystemMatch", "next System match")]]) },
+    { title: t("keySheet.appsSystem", "Apps and System"), keys: [["shift ↵", t("keys.newWindow", "new window")], ["^P", t("keys.pinOrUnpin", "pin or unpin")], ["^shift ← →", t("keys.moveAPin", "move a pin")], ["^G", t("keys.listOrGrid", "list or grid")]].concat(category, [["del", t("keys.uninstall", "uninstall")], ["→ ← / ^L ^H", t("keys.intoOutOfMenu", "into / out of a menu")], ["^↑ ^↓", t("keys.nextSystemMatch", "next System match")]]) },
     { title: t("keySheet.clipboard", "Clipboard"), keys: [["↵ / ^C / ^O", t("keys.pasteCopyOpen", "paste / copy / open")], ["^F", t("keys.type", "type")]] }
   ]
 }
@@ -147,6 +147,22 @@ function letterArrow(key, modifiers) {
   return key === KEY_J ? 1 : key === KEY_K ? -1 : 0
 }
 
+// Ctrl+H and Ctrl+L are Left and Right, as in vim: -1, 1, or 0 for any other
+// key.
+var KEY_H = 0x48
+var KEY_L = 0x4c
+function letterSide(key, modifiers) {
+  if (heldModifiers(modifiers) !== CONTROL_MODIFIER) return 0
+  return key === KEY_H ? -1 : key === KEY_L ? 1 : 0
+}
+
+// With Shift too they go through the tabs: -1 to the one on the left, 1 to
+// the one on the right, or 0 for any other key.
+function tabStep(key, modifiers) {
+  if (heldModifiers(modifiers) !== (CONTROL_MODIFIER | SHIFT_MODIFIER)) return 0
+  return key === KEY_H ? -1 : key === KEY_L ? 1 : 0
+}
+
 // Alt+1…9 picks the row shown with that number: the n-th row from the top of
 // what is visible. Returns the row index, or -1.
 function rowForNumber(firstVisible, count, n) {
@@ -179,6 +195,8 @@ if (typeof module !== "undefined") {
     ctrlAlone: ctrlAlone,
     heldModifiers: heldModifiers,
     typesCharacter: typesCharacter,
-    letterArrow: letterArrow
+    letterArrow: letterArrow,
+    letterSide: letterSide,
+    tabStep: tabStep
   }
 }
