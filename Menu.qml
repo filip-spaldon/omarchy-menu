@@ -642,6 +642,7 @@ Item {
     root.launcherPosition = next
     root.launcherPositionMoved = true
     root.positionHint = Settings.positionLabel(next, root.strings) + " · " + root.tr("position.resetHint")
+    root.hintAtEnd = false
     positionHintEnd.restart()
     return true
   }
@@ -660,6 +661,10 @@ Item {
   })[root.moveAnim.moveEasing] ?? Easing.InOutQuad
   // Where the card went, shown in place of the prompt or footer for a moment.
   property string positionHint: ""
+  // The hint is the new form's name (Alt+F): it stands at the end of the
+  // search line, where Classic's full screen has it, and not in place of the
+  // prompt, whose words are in flight from one form to the other.
+  property bool hintAtEnd: false
 
   Timer {
     id: launcherMoveEnd
@@ -778,6 +783,7 @@ Item {
     // A press waiting for the passage under way to end counts as made.
     var from = root.formQueued ? Looks.otherForm(root.look, root.form) : root.form
     var nextForm = Looks.otherForm(root.look, from)
+    root.hintAtEnd = nextForm !== from
     if (nextForm === from) {
       root.positionHint = root.trArgs(from === "full" ? "forms.noCompact" : "forms.noFull", [Looks.lookLabel(root.look)])
     } else {
@@ -4739,6 +4745,25 @@ Item {
               }
             }
 
+            // The form Alt+F went to, for a moment. With a footer, that says it.
+            // Short of room this is cut, not the prompt.
+            Text {
+              id: formSign
+              objectName: "formSign"
+              textFormat: Text.PlainText
+              visible: root.hintAtEnd && root.positionHint !== "" && !root.filterText && !footer.wanted
+              text: root.positionHint
+              color: root.foreground
+              opacity: 0.5
+              font.family: root.fontFamily
+              font.pixelSize: root.scaledFont(Style.font.caption)
+              width: Math.max(0, Math.min(implicitWidth, searchText.width - searchText.implicitWidth - Style.space(12)))
+              elide: Text.ElideRight
+              anchors.right: searchText.right
+              anchors.rightMargin: Style.space(4)
+              anchors.verticalCenter: parent.verticalCenter
+            }
+
             Text {
               id: searchGlyph
               textFormat: Text.PlainText
@@ -4807,7 +4832,7 @@ Item {
               anchors.verticalCenter: parent.verticalCenter
               // Bounded like the rows: the prompt comes from whoever invoked
               // the dmenu, and the title from the JSONC.
-              text: MenuModel.sanitizeText(root.filterText || root.positionHint || root.promptText())
+              text: MenuModel.sanitizeText(root.filterText || (root.hintAtEnd ? "" : root.positionHint) || root.promptText())
               color: root.foreground
               // Kept for its layout while a form draws the line instead.
               opacity: root.answerForm ? 0 : root.filterText ? 1 : 0.58
@@ -5385,7 +5410,8 @@ Item {
             // query changes, and a new list would rebuild every keycap.
             readonly property string keysText: JSON.stringify(root.footerKeys())
             readonly property var keys: JSON.parse(keysText)
-            visible: !root.dmenuActive && (settingsStore.error !== "" || (root.tabsActive && !root.compact && !aiCtl.isAiMode))
+            readonly property bool wanted: !root.dmenuActive && (settingsStore.error !== "" || (root.tabsActive && !root.compact && !aiCtl.isAiMode))
+            visible: footer.wanted
             width: parent.width
             // A hint takes the keycaps' place for a moment and keeps their
             // height, so the card does not change size under it and back.

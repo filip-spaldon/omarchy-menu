@@ -24,6 +24,8 @@ if not all(os.path.isdir(os.path.join(SHELL, module)) for module in ("Commons", 
     print("no Omarchy shell at " + SHELL)
     sys.exit(77)
 
+from PySide6.QtCore import QObject  # noqa: E402
+
 sys.path.insert(0, os.path.join(HERE, "harness"))
 from menu import Menu, cleanup, window  # noqa: E402
 
@@ -149,6 +151,31 @@ class LetterArrows(unittest.TestCase):
         shown = {len(m.press("Ctrl+L").rows()) for _ in range(5)}  # once around the limits
         self.assertTrue(m.prop("opened"))
         self.assertLessEqual({15, 30}, shown)
+
+
+class ChangeOfForm(unittest.TestCase):
+    """Alt+F: the form's name is said beside the prompt, never in its place."""
+
+    def said(self, m):
+        """What the card's search line says, and the sign at its end."""
+        line = next(it for it in m.menu.findChildren(QObject, "formQuery") if it.property("formText") is None)
+        sign = m.menu.findChild(QObject, "formSign")
+        return line.property("text"), sign.property("text") if sign and sign.property("visible") else ""
+
+    def test_the_prompt_keeps_its_words_on_the_way_to_compact(self):
+        m = Menu(look="classic", style={"form": "full"}, clients=WINDOWS).open().press("Alt+F")
+        self.assertEqual(m.prop("form"), "compact")
+        self.assertEqual(self.said(m), ("Search everything…", "Compact · alt F full screen"))
+
+    def test_with_a_footer_that_says_it(self):
+        m = Menu(look="classic", style={"form": "full"}, clients=WINDOWS).open().press("Tab").press("Alt+F")
+        self.assertEqual((m.prop("form"), m.prop("activeTab")), ("compact", "apps"))
+        self.assertEqual(self.said(m), ("Search applications…", ""))
+
+    def test_where_the_card_went_still_takes_the_prompts_place(self):
+        m = Menu(look="classic", clients=WINDOWS).open().press("Alt+F").press("Alt+F").press("Alt+Left")
+        self.assertEqual(m.prop("form"), "compact")
+        self.assertEqual(self.said(m), (m.prop("positionHint"), ""))
 
 
 if __name__ == "__main__":
