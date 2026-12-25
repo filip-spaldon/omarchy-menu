@@ -2251,6 +2251,9 @@ eq(KeySheet.closesSheet(0x01000023), false, "Alt alone leaves the key sheet open
 eq(KeySheet.closesSheet(0x01000053), false, "Super alone leaves the key sheet open")
 eq(KeySheet.closesSheet(0x01000000), true, "Esc closes the key sheet")
 eq(KeySheet.closesSheet(0x41), true, "a letter closes the key sheet")
+eq([0x4a, 0x4b, 0x4c].map(key => KeySheet.letterArrow(key, 0x04000000)), [1, -1, 0], "Ctrl+J is Down, Ctrl+K is Up, Ctrl+L neither")
+eq([0, 0x02000000, 0x08000000, 0x04000000 | 0x02000000, 0x10000000].map(held => KeySheet.letterArrow(0x4a, held)), [0, 0, 0, 0, 0],
+   "J without Ctrl, or with another key held, is not Down")
 // Qt marks every key of the numeric keypad (0x20000000); that is not a held key.
 eq(KeySheet.typesCharacter("5", 0), true, "a digit types")
 eq(KeySheet.typesCharacter("5", 0x20000000), true, "a keypad digit types too")

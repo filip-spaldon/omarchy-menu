@@ -56,6 +56,8 @@ Ctrl+? (Ctrl+Shift+/) lists every key, drawn in the current look's style.
 | **Windows** | Every open window across workspaces; Enter focuses it, switching workspace or raising the scratchpad as needed |
 | **Clipboard** | Omarchy's clipboard history, newest first; Ctrl+F filters by type; Enter pastes, Ctrl+C copies, Ctrl+O opens |
 
+Ctrl+J and Ctrl+K move like Down and Up on every tab.
+
 The System tab keeps the category list visible while you browse its items.
 Use Up/Down to select, Right or Enter to open, and Left to go back. Typing
 searches the menu tree; a query can name the whole path, so `update omarchy`

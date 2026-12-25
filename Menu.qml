@@ -2854,9 +2854,10 @@ Item {
       root.applyFormEdit((event.modifiers & Qt.ControlModifier) ? "" : root.focusedFieldText().slice(0, -1))
       return true
     }
-    if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && KeySheet.heldModifiers(event.modifiers) === Qt.NoModifier) {
+    var letter = KeySheet.letterArrow(event.key, event.modifiers)
+    if (letter !== 0 || ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && KeySheet.heldModifiers(event.modifiers) === Qt.NoModifier)) {
       var field = root.answerForm.fields[root.formField]
-      var next = MenuModel.cycleFormValue(field.kind, root.focusedFieldText(), event.key === Qt.Key_Up ? 1 : -1)
+      var next = MenuModel.cycleFormValue(field.kind, root.focusedFieldText(), event.key === Qt.Key_Up || letter < 0 ? 1 : -1)
       if (!next) return false
       root.applyFormEdit(next)
       // Still a value picked, not one being typed: the next key replaces it.
@@ -4228,6 +4229,11 @@ Item {
             return
           }
 
+          // Ctrl+K and Ctrl+J go wherever Up and Down go.
+          var letter = KeySheet.letterArrow(event.key, event.modifiers)
+          var isUp = event.key === Qt.Key_Up || letter < 0
+          var isDown = event.key === Qt.Key_Down || letter > 0
+
           if (aiCtl.isAiMode && (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)) {
             // In AI mode the bar holds agents, not tabs.
             aiCtl.cycleAiAgent(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) ? -1 : 1)
@@ -4262,11 +4268,11 @@ Item {
             root.jumpToSystemMatch(root.systemMatchIndex + (event.key === Qt.Key_Down ? 1 : -1))
             event.accepted = true
           } else if (root.systemTwoPane && root.systemPane === "left"
-                     && (event.key === Qt.Key_Up || event.key === Qt.Key_Down
+                     && (isUp || isDown
                          || event.key === Qt.Key_Right || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
-            if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
+            if (isUp || isDown) {
               var n = root.systemCategories.length
-              if (n > 0) root.selectSystemCategory((root.systemCategoryIndex + (event.key === Qt.Key_Down ? 1 : -1) + n) % n)
+              if (n > 0) root.selectSystemCategory((root.systemCategoryIndex + (isDown ? 1 : -1) + n) % n)
             } else {
               root.activateSystemCategory()
             }
@@ -4285,12 +4291,12 @@ Item {
           } else if (aiCtl.isAiMode && event.key === Qt.Key_C && event.modifiers === Qt.ControlModifier) {
             aiCtl.aiCopyAnswer()
             event.accepted = true
-          } else if (aiCtl.isAiMode && (event.key === Qt.Key_Up || event.key === Qt.Key_Down
+          } else if (aiCtl.isAiMode && (isUp || isDown
                      || event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown)) {
             var step = (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown)
               ? aiPanel.answerFlick.height : aiCtl.aiLineHeight * 2
             var maxY = Math.max(0, aiPanel.answerFlick.contentHeight - aiPanel.answerFlick.height)
-            var down = event.key === Qt.Key_Down || event.key === Qt.Key_PageDown
+            var down = isDown || event.key === Qt.Key_PageDown
             aiPanel.answerFlick.contentY = down ? Math.min(maxY, aiPanel.answerFlick.contentY + step)
                                           : Math.max(0, aiPanel.answerFlick.contentY - step)
             aiPanel.answerFlick.pinnedToBottom = aiPanel.answerFlick.contentY >= maxY - 4
@@ -4377,11 +4383,10 @@ Item {
                      && event.key === Qt.Key_G && event.modifiers === Qt.ControlModifier) {
             root.toggleViewForTab()
             event.accepted = true
-          } else if (root.gridActive && (event.key === Qt.Key_Left || event.key === Qt.Key_Right
-                     || event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+          } else if (root.gridActive && (event.key === Qt.Key_Left || event.key === Qt.Key_Right || isUp || isDown)) {
             var cols = root.gridColumns
             root.gridMove(event.key === Qt.Key_Left ? -1 : event.key === Qt.Key_Right ? 1
-                          : event.key === Qt.Key_Up ? -cols : cols)
+                          : isUp ? -cols : cols)
             event.accepted = true
           } else if (root.cursorActive && root.allTiles[root.selectedIndex]
                      && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
@@ -4395,10 +4400,10 @@ Item {
             // Only System has submenus to back out of.
             if (!root.tabsActive || root.activeTab === "system") root.goBack()
             event.accepted = true
-          } else if (event.key === Qt.Key_Up) {
+          } else if (isUp) {
             root.select(-1)
             event.accepted = true
-          } else if (event.key === Qt.Key_Down) {
+          } else if (isDown) {
             root.select(1)
             event.accepted = true
           } else if (event.key === Qt.Key_PageUp) {
