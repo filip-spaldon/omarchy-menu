@@ -113,6 +113,35 @@ this list, in review and before a release:
   go through `AiBackend.markdownSafe` (no images, every `<` escaped, also
   behind existing backslashes).
 
+## Tests on the real menu
+
+```bash
+python3 tests/integration_test.py [-v] [Search[.test_name]]
+```
+
+loads the real `Menu.qml` and everything it uses into a Qt engine, presses
+keys and reads back the rows, the cursor and what would have been started.
+No desktop is needed: nothing is drawn and nothing is run. It does need
+PySide6 and an installed Omarchy shell, whose `qs.Commons` and `qs.Ui` it
+loads; without them it says so and exits with 77.
+
+- `tests/harness/menu.py` drives the menu (`open`, `type`, `press`) and reads
+  it (`rows`, `labels`, `selected`, `prop`). Every step waits until the menu
+  is at rest, so a test never sleeps.
+- `tests/harness/stage.py` describes the machine: apps, files, windows,
+  monitors, `style.json`, `state.json`, the user's own menu file.
+- `tests/harness/omarchy-menu.jsonc` is a small menu of its own, so an
+  Omarchy release that adds an entry fails nothing here.
+- `tests/harness/imports/` and `Harness.qml` stand in for Quickshell, Hyprland
+  and every process. When the plugin starts using another Quickshell type,
+  it needs a stand-in there.
+
+`PLUGIN_ROOT=<another checkout>` runs the same tests on that version: a new
+test for a bug should fail on the code from before the fix.
+
+What this cannot see: focus between windows, real screens, shaders and how
+smooth a motion is. Those still need the live shell.
+
 ## Plugin lifecycle
 
 The manifest declares `kinds: ["menu", "bar-widget"]`. Enable it in
