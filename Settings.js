@@ -341,6 +341,20 @@ function positionPatch(pos) {
   return patch("position", positionValue(pos)).concat(patch("top", undefined))
 }
 
+// Where a card-sized panel stands on a screen w x h for the launcher
+// position `pos` (stylePosition): as the card would, kept `margin` inside.
+function cardPlacement(pos, w, h, cardW, cardH, margin) {
+  var x = pos.anchorX === "left" ? margin + pos.offsetX * w
+    : pos.anchorX === "right" ? w - margin - pos.offsetX * w - cardW
+    : (w - cardW) / 2 + pos.offsetX * w
+  var y = pos.anchorY === "top" ? pos.offsetY * h
+    : pos.anchorY === "bottom" ? h - margin - pos.offsetY * h - cardH
+    : (h - cardH) / 2 + pos.offsetY * h
+  x = Math.max(margin, Math.min(x, w - margin - cardW))
+  y = Math.max(margin, Math.min(y, h - margin - cardH))
+  return { x: Math.round(x), y: Math.round(y) }
+}
+
 // A numeric style.json value as the menu reads it: the file's value when it
 // is in range, the default otherwise.
 function styleNumber(style, key) {
@@ -535,6 +549,7 @@ if (typeof module !== "undefined") {
     moveAnim: moveAnim,
     stepTop: stepTop,
     styleNumber: styleNumber,
+    cardPlacement: cardPlacement,
     moveInOrder: moveInOrder,
     toggleDisabled: toggleDisabled,
     toggleListed: toggleListed,

@@ -201,6 +201,10 @@ Item {
   readonly property bool formEditing: root.formField >= 0 && root.answerForm !== null
   readonly property var answerFormSegments: root.answerForm ? MenuModel.formSegments(root.filterText, root.answerForm.fields) : []
   // Search cursor look, from state.json (SettingsStore.qml).
+  // Whether a caret belongs in the search line at all, and whether it is lit
+  // at this moment (cursorBlink). A view draws its own; these say when.
+  readonly property bool caretWanted: root.opened && root.cursorStyle !== "none" && (root.cursorWhenEmpty || root.filterText !== "")
+  readonly property bool caretOn: !root.cursorBlink || cursorBlink.on
   property string cursorStyle: "block"
   property bool cursorBlink: true
   // "cursorWhenEmpty": false hides the cursor until something is typed.
@@ -312,6 +316,18 @@ Item {
   // The strips and the Apps section's size follow the column count. (A new
   // allAppsView arrives with a state.json read, which rebuilds anyway.)
   onAllTileColumnsChanged: if (root.allTiles.length > 0 && !root.dmenuActive) root.rebuildDisplay(true)
+
+  // A view that draws each row as a row of its own (the forms' views,
+  // plainRows) gets All's app strips and the Apps tab's pinned strip as
+  // plain rows, so the arrows step through them row by row, as drawn.
+  readonly property bool tilesDrawn: !(root.overlayActive && lookViewLoader.item && lookViewLoader.item.plainRows === true)
+  // Rebuilt only where tiles are, or would be, laid out: every other list
+  // is the same either way, and a change of form should not rebuild it.
+  onTilesDrawnChanged: if (!root.dmenuActive && root.tilesMatter()) root.rebuildDisplay(true)
+  function tilesMatter() {
+    return root.allTiles.length > 0 || (root.activeTab === "all" && root.allAppsView === "grid")
+      || (root.activeTab === "apps" && root.pinnedCount > 0 && root.appsView !== "grid")
+  }
 
   function allTileAt(index, _serial) {
     return root.allTiles[index] || null
@@ -507,6 +523,7 @@ Item {
     root.ctrlHeld = false
     root.cheatOpen = false
     if (opened) return
+    root.dropPassage()
     root.perfRouteStart = 0
     root.rootShortcutReturnTab = ""
     if (root.launcherPositionMoved) {
@@ -519,6 +536,10 @@ Item {
     if (root.lookSwitched) {
       root.lookSwitched = false
       settingsStore.saveStyle("look", root.look)
+    }
+    if (root.formSwitched) {
+      root.formSwitched = false
+      settingsStore.saveStyle("form", root.formSetting)
     }
     deleteConfirmOpen = false
     deleteTarget = null
@@ -621,6 +642,7 @@ Item {
     root.launcherPosition = next
     root.launcherPositionMoved = true
     root.positionHint = Settings.positionLabel(next, root.strings) + " · " + root.tr("position.resetHint")
+    root.hintAtEnd = false
     positionHintEnd.restart()
     return true
   }
@@ -639,6 +661,10 @@ Item {
   })[root.moveAnim.moveEasing] ?? Easing.InOutQuad
   // Where the card went, shown in place of the prompt or footer for a moment.
   property string positionHint: ""
+  // The hint is the new form's name (Alt+F): it stands at the end of the
+  // search line, where Classic's full screen has it, and not in place of the
+  // prompt, whose words are in flight from one form to the other.
+  property bool hintAtEnd: false
 
   Timer {
     id: launcherMoveEnd
@@ -650,6 +676,13 @@ Item {
     id: positionHintEnd
     interval: 1500
     onTriggered: root.positionHint = ""
+  }
+  // A picker summoned over the launcher (a script's select or input, the
+  // keybindings) is another screen: the launcher's hint does not follow it.
+  function leaveLauncher() {
+    positionHintEnd.stop()
+    root.positionHint = ""
+    root.dropPassage()
   }
 
   // Row height follows the font: the stock minimums (50 and 58) were sized for
@@ -719,11 +752,131 @@ Item {
   property bool lookSwitched: false
   readonly property string drawnLook: root.dmenuActive ? Looks.DEFAULT_LOOK : root.look
   function switchLook(event) {
-    if (!root.tabsActive || !(event.modifiers & Qt.AltModifier) || event.key !== Qt.Key_L) return false
-    root.look = Looks.cycleLook(root.look, (event.modifiers & Qt.ShiftModifier) ? -1 : 1)
+    if (!root.tabsActive || !(event.modifiers & Qt.AltModifier)) return false
+    // Held down, Alt+F changes the form once.
+    if (event.key === Qt.Key_F) return event.isAutoRepeat || root.switchFormKey()
+    if (event.key !== Qt.Key_L) return false
+    root.dropPassage()
+    // Among the looks that have the form on show, so the form stays.
+    var keep = root.form
+    root.look = Looks.cycleLook(root.look, (event.modifiers & Qt.ShiftModifier) ? -1 : 1, keep)
     root.lookSwitched = true
+    if (root.formSetting !== keep) root.applyForm(keep)
     root.remarkRows()
     return true
+  }
+
+  // Forms (Looks.js FORMS): a look is drawn compact or full screen. style.json
+  // "form" is the one wanted; a look without it yet is drawn in its native
+  // one. A form that is not the look's native one is a view file of its own
+  // (Looks.js FORM_VIEWS), drawn over the card the way Axis's view is.
+  property string formSetting: ""
+  property bool formSwitched: false
+  // Holds the panel while style.json is read on open (openRoute).
+  property bool styleWait: false
+  Timer { id: styleWaitEnd; interval: 200; onTriggered: root.styleWait = false }
+  readonly property string form: Looks.effectiveForm(root.look, root.formSetting)
+  readonly property var formEntry: root.dmenuActive ? null : Looks.formView(root.look, root.formSetting)
+
+  // Alt+F: the look's other form, live; saved on close.
+  function switchFormKey() {
+    // A press waiting for the passage under way to end counts as made.
+    var from = root.formQueued ? Looks.otherForm(root.look, root.form) : root.form
+    var nextForm = Looks.otherForm(root.look, from)
+    root.hintAtEnd = nextForm !== from
+    if (nextForm === from) {
+      root.positionHint = root.trArgs(from === "full" ? "forms.noCompact" : "forms.noFull", [Looks.lookLabel(root.look)])
+    } else {
+      root.switchForm(nextForm)
+      root.positionHint = root.formName(nextForm) + " · alt F " + root.formName(from).toLowerCase()
+    }
+    positionHintEnd.restart()
+    return true
+  }
+
+  // A form's name in the display language.
+  function formName(form) { return form === "full" ? root.tr("forms.full") : root.tr("forms.compact") }
+
+  function applyForm(form) {
+    root.formSetting = form
+    root.formSwitched = true
+  }
+
+  // Changing form with the menu open is a passage, not a cut, and nothing
+  // is scaled out of its own size for good: what both forms show (the
+  // query, the tabs, the rows, the look's own marks) flies from its place in
+  // the one to its place in the other (FormMotion.qml). The other form's
+  // view is built ahead while the menu stands open, so the passage starts
+  // at once.
+  // Alt+F pressed as a passage was landing: the way back follows it.
+  property bool formQueued: false
+  // The card is the form being left: it stays drawn, rows and all, until the
+  // passage ends, as a view left behind does (ViewSlot).
+  property bool cardLeaving: false
+  readonly property bool cardFilled: !root.overlayActive || root.cardLeaving
+  // What draws the form on show, its frame, and whether it has laid out.
+  function formSurface() {
+    if (root.overlayActive && lookViewLoader.item)
+      return { item: lookViewLoader.item, frame: panel.viewFrame(), ready: lookViewLoader.status === Loader.Ready, view: true,
+               ground: { alpha: lookViewLoader.item.groundAlpha !== undefined ? lookViewLoader.item.groundAlpha : -1,
+                         radius: lookViewLoader.item.groundRadius !== undefined ? lookViewLoader.item.groundRadius : -1 } }
+    return { item: card, frame: panel.viewFrame(), ready: true, view: false }
+  }
+  // Whether a view showing now is the menu opening, so it plays its
+  // entrance: the view on show, outside a passage. A view built ahead, or
+  // one a change of form brings in, skips it (the passage is its entrance)
+  // and stands as the entrance leaves it.
+  function viewEntering(view) {
+    return !formMotionLayer.active && !!view && !!view.parent && view.parent.isLive === true
+  }
+  // The form on show from now on, its view swapped in (built ahead, or now).
+  function showForm(form) {
+    root.applyForm(form)
+    lookViewLoader.load()
+    if (!root.overlayActive) resultList.forceLayout()
+  }
+  function switchForm(form) {
+    // Again while a passage is under way: before the new form starts to show
+    // the parts turn back where they are; after that it lands first, and the
+    // way back follows.
+    if (formMotionLayer.active) {
+      if (formMotionLayer.canTurn) {
+        root.showForm(form)
+        formMotionLayer.turn()
+      } else root.formQueued = form !== root.form
+      return
+    }
+    // Nothing to play when closed, or while both forms are the card (an AI
+    // answer, a command).
+    if (!panel.visible || root.dmenuActive || aiCtl.isAiMode || root.commandMode) { root.applyForm(form); return }
+    var s = root.formSurface()
+    var marks = formMotionLayer.capture(s.item, s.frame)
+    // The form left behind stays drawn and fades out itself: the change is
+    // made at once, and the first reading of the new form too, so a form
+    // that already stands still moves on the very next frame.
+    root.cardLeaving = !s.view
+    formMotionLayer.begin(marks, s.view, s.ground)
+    root.showForm(form)
+    formMotionLayer.prime()
+  }
+  // A passage ends (FormMotion.onActiveChanged).
+  function passageEnded() {
+    root.cardLeaving = false
+    if (!root.formQueued) return
+    root.formQueued = false
+    Qt.callLater(root.switchForm, Looks.otherForm(root.look, root.form))
+  }
+  // A row by what it is, not where it stands, so the same result is matched
+  // in both forms (FormMotion).
+  function rowKey(index) {
+    var r = index >= 0 && index < displayModel.count ? displayModel.get(index) : null
+    return !r ? "" : [r.section === root.pinnedSection ? "pinned" : "", r.kind, r.appId || r.itemId || r.path || r.target, r.label].join("|")
+  }
+  // Cut short: the menu closes, or something else takes its place. The form
+  // asked for last is the one kept.
+  function dropPassage() {
+    if (root.formQueued) { root.formQueued = false; root.applyForm(Looks.otherForm(root.look, root.form)) }
+    formMotionLayer.cancel()
   }
 
   // What a look can change. Classic is these defaults; each other look sets
@@ -753,10 +906,18 @@ Item {
   // A full-screen view drawn instead of the card, for the result lists,
   // System's two panes and the "?" key sheet (its file, made with menu and
   // model). For what it has no design for (AI answers, commands) the card
-  // comes back.
-  property string lookView: ""
+  // comes back. A form's view also hands the Apps grid and the key sheet
+  // back to the card, unless it draws them itself (drawsGrid, drawsSheet).
+  property string lookView: root.formEntry ? root.formEntry.viewFile : ""
+  readonly property bool viewDrawsGrid: !!lookViewLoader.item && lookViewLoader.item.drawsGrid === true
+  readonly property bool viewDrawsSheet: !!lookViewLoader.item && lookViewLoader.item.drawsSheet === true
   readonly property bool overlayActive: root.lookView !== "" && root.tabsActive && !aiCtl.isAiMode
     && !root.commandMode
+    && !(root.formEntry !== null && ((root.gridActive && !root.viewDrawsGrid) || (root.cheatOpen && !root.viewDrawsSheet)
+                                     || lookViewLoader.status !== Loader.Ready))
+  // A form's view placed like the card (viewScope "card") sits on the dimmed
+  // desktop; a full-screen one covers it.
+  readonly property bool viewCoversScreen: !root.formEntry || root.formEntry.viewScope === "screen"
   // A System entry's keyboard shortcut, in the look's type: its case
   // ("upper", "lower" or as written), letter spacing and whether it is in
   // the accent colour. ResultRow draws it (also in the full-screen views).
@@ -823,7 +984,7 @@ Item {
       State {
         when: root.drawnLook === "axis"
         PropertyChanges {
-          root.lookView: "AxisView.qml"
+          root.lookView: root.formEntry ? root.formEntry.viewFile : Looks.NATIVE_VIEWS.axis
           root.tileBaseWidth: 132
           root.tileBaseHeight: 112
           root.shortcutCase: "upper"     // spaced capitals, as its labels
@@ -835,7 +996,7 @@ Item {
       State {
         when: root.drawnLook === "konstrukt"
         PropertyChanges {
-          root.lookView: "KonstruktView.qml"
+          root.lookView: root.formEntry ? root.formEntry.viewFile : Looks.NATIVE_VIEWS.konstrukt
           root.tileBaseWidth: 156
           root.tileBaseHeight: 46
           root.shortcutCase: "lower"     // its readouts: lowercase, spaced, accent
@@ -892,7 +1053,10 @@ Item {
       root.activateSystemCategory()
       return true
     }
-    var index = KeySheet.rowForNumber(root.firstVisibleRow, displayModel.count, event.key - Qt.Key_0)
+    // A view that scrolls on its own says which row is first on show.
+    var first = root.overlayActive && lookViewLoader.item && lookViewLoader.item.firstRow !== undefined
+      ? lookViewLoader.item.firstRow : root.firstVisibleRow
+    var index = KeySheet.rowForNumber(first, displayModel.count, event.key - Qt.Key_0)
     if (index < 0) return true
     root.cursorActive = true
     root.selectedIndex = index
@@ -2551,7 +2715,7 @@ Item {
         : id === "folders" ? fileCtl.fileSectionRows(true)
         : root.systemSearchRows(query, "root", false)
       // As tiles, Apps fills up to AllTiles.ROWS strips instead.
-      var limit = id === "apps" && root.allAppsView === "grid" ? AllTiles.ROWS * root.allTileColumns : 0
+      var limit = id === "apps" && root.allAppsView === "grid" && root.tilesDrawn ? AllTiles.ROWS * root.allTileColumns : 0
       sections.push({ title: root.tr("tabs." + id), rows: sectionRows, limit: limit })
       totals[id] = sectionRows.length
     }
@@ -2661,14 +2825,14 @@ Item {
         for (var p = 0; p < pad; p++) pinned.push(Pinned.padRow(p, root.pinnedSection))
       }
       rows = pinned.concat(rows)
-      if (pinnedCount > 0 && root.appsView !== "grid")
+      if (pinnedCount > 0 && root.appsView !== "grid" && root.tilesDrawn)
         tiles = AllTiles.layout(rows, root.pinnedSection, root.allTileColumns, true)
     }
     else if (root.activeTab === "windows") rows = windowCtl.windowRows(query)
     else if (root.activeTab === "clipboard") rows = clipboardCtl.rows(query)
     else if (root.activeTab === "all") {
       rows = root.allTabRows(query)
-      if (root.allAppsView === "grid")
+      if (root.allAppsView === "grid" && root.tilesDrawn)
         tiles = AllTiles.layout(rows, Tabs.headerSection(root.tr("tabs.apps")), root.allTileColumns)
     }
     else if (root.activeTab === "files" || root.activeTab === "folders") rows = fileCtl.filesTabRows()
@@ -2946,6 +3110,13 @@ Item {
     root.loadProviderForMenu(id)
   }
 
+  // Files' next order (Ctrl+S, or a view's readout clicked).
+  function nextFileSort() {
+    fileCtl.fileSortMode = FileSearch.nextSortMode(fileCtl.fileSortMode)
+    root.selectedIndex = 0
+    root.rebuildDisplay()
+  }
+
   function goBack() {
     if (root.activeMenu === "root") return false
     if (root.systemTwoPane) Qt.callLater(root.syncSystemCategory)
@@ -3120,6 +3291,12 @@ Item {
     return windowCtl.windowCountOf(appId)
   }
 
+  // The workspace of an application's most recent window ("" when none is
+  // open), for the forms' views' running marks.
+  function appWorkspace(appId) {
+    return windowCtl.workspaceOf(appId)
+  }
+
   // Closes the menu first: the dispatch switches workspace (or raises the
   // scratchpad) and hands the window keyboard focus, which the menu's layer
   // would otherwise keep.
@@ -3230,6 +3407,7 @@ Item {
 
   function openDmenu(payload) {
     requestSerial += 1
+    root.leaveLauncher()
     mode = payload.mode === "input" ? "input" : "select"
     dmenuPrompt = MenuModel.sanitizeText(String(payload.prompt || (mode === "input" ? root.tr("menu.inputPrompt") : root.tr("menu.selectPrompt"))), 256)
     // Whatever a caller sends over IPC: at most 100000 options, and none
@@ -3308,6 +3486,7 @@ Item {
 
   function openKeybindings() {
     requestSerial += 1
+    root.leaveLauncher()
     mode = "keybindings"
     dmenuPrompt = root.keybindingsTitle()
     dmenuOptions = root.keybindingsOptions
@@ -3613,6 +3792,11 @@ Item {
     var place = entry === null && tabRoute.tab !== "system" ? tabRoute : Tabs.tabForRoute(id)
     aiCtl.loadAiConfig()
     settingsStore.loadStyle()
+    // A style.json changed while the menu was closed (the bar popup's Look
+    // or Form) is read before the menu shows: otherwise its first frame is
+    // the look and form it closed in. A read that hangs stops holding it.
+    root.styleWait = settingsStore.styleReading
+    if (root.styleWait) styleWaitEnd.restart()
     settingsStore.loadState()
     // The bare summon opens on the "openTab" choice. loadState reads the file
     // asynchronously, so this uses the last read; applyState re-picks the tab
@@ -4035,7 +4219,7 @@ Item {
   }
   PanelWindow {
     id: panel
-    visible: root.opened && root.rowsLoaded
+    visible: root.opened && root.rowsLoaded && !root.styleWait
     anchors { top: true; bottom: true; left: true; right: true }
     color: "transparent"
     WlrLayershell.namespace: "omarchy-menu"
@@ -4116,12 +4300,55 @@ Item {
       anchors.fill: parent
       // A full-screen view has no card to read against: the desktop is
       // covered by the theme background instead of dimmed.
-      color: root.overlayActive ? Qt.rgba(root.background.r, root.background.g, root.background.b, 1) : root.scrim
+      color: root.overlayActive && root.viewCoversScreen && !formMotionLayer.active
+        ? Qt.rgba(root.background.r, root.background.g, root.background.b, 1) : root.scrim
     }
 
     MouseArea {
       anchors.fill: parent
       onClicked: root.cancel()
+    }
+
+    // The ground a change of form stands on (FormMotion.plate), under both
+    // forms: the old one fades out on it, the new one in. It is drawn as the
+    // card is (its fill, its frame, its corners) wherever it is not the whole
+    // screen, so the card lands on its own likeness; full screen it is the
+    // opaque theme background. It never lets the desktop through while the
+    // new form comes in: under the card it gives way exactly as fast as the
+    // card covers it, so together they always cover as much as the card alone
+    // will; under a view it holds until the view's own ground takes over.
+    BorderSurface {
+      readonly property Item box: formMotionLayer.plate
+      // How opaque the fill is at either end: whole on the full screen, a
+      // view's own ground (Axis's shade), or the card's own alpha.
+      function fillOf(marks, ground) {
+        if (!marks || marks.frame.width >= panel.width - 1) return 1
+        return ground && ground.alpha >= 0 ? ground.alpha : root.background.a
+      }
+      readonly property real fillFrom: fillOf(formMotionLayer.from, formMotionLayer.fromGround)
+      readonly property real fillTo: fillOf(formMotionLayer.to, formMotionLayer.toGround)
+      readonly property real fill: fillFrom + (fillTo - fillFrom) * box.t
+      readonly property real r: formMotionLayer.reveal
+      // The end short of the whole screen sets the corners.
+      readonly property var small: formMotionLayer.to && formMotionLayer.to.frame.width < panel.width - 1 ? formMotionLayer.toGround : formMotionLayer.fromGround
+      visible: formMotionLayer.active
+      x: box.x
+      y: box.y
+      width: box.width
+      height: box.height
+      radius: box.whole ? 0 : (small && small.radius >= 0 ? small.radius : root.cornerRadius)
+      color: Qt.rgba(root.background.r, root.background.g, root.background.b, fill)
+      // A frame the plate can draw cheaply as it resizes every frame: the
+      // card's own when it is a plain one, else (a gradient, drawn as a
+      // shape that would be rebuilt on every frame) a hairline, with the
+      // card's real frame coming in over it at the hand-off.
+      borderSpec: box.whole || (formMotionLayer.fromView && formMotionLayer.toView) || formMotionLayer.toView && formMotionLayer.toGround && formMotionLayer.toGround.alpha >= 0
+        ? Border.flat("transparent", 0)
+        : !root.hairlineFrame && !Border.needsOverlay(root.borderSpec) ? root.borderSpec
+        : Border.flat(Util.alpha(root.foreground, 0.14), 1)
+      // Whole, it stays to the end: a full-screen view may have no ground of
+      // its own, only the backdrop that comes back after the passage.
+      opacity: box.whole ? 1 : r >= 1 ? 0 : fill >= 1 ? 1 : Math.max(0, Math.min(1, (1 - (1 - fill) / (1 - fill * r)) / fill))
     }
 
     BorderSurface {
@@ -4133,7 +4360,10 @@ Item {
       y: panel.effectiveCardTop
       // Under a full-screen view the card is not drawn but stays alive: it
       // keeps the keyboard, so every key works the same in every look.
-      opacity: root.overlayActive ? 0 : 1
+      // Through a change of form: drawn from the start too faintly to see,
+      // then shown as the flying parts land (FormMotion.reveal).
+      opacity: root.overlayActive ? (root.cardLeaving ? formMotionLayer.leave : 0)
+        : Math.max(formMotionLayer.active ? formMotionLayer.faint : 0, formMotionLayer.reveal)
       // Curve and length from style.json (root.moveAnim).
       Behavior on x { enabled: root.launcherMoving; NumberAnimation { duration: root.launcherMoveMs; easing.type: root.launcherMoveEasing } }
       Behavior on y { enabled: root.launcherMoving; NumberAnimation { duration: root.launcherMoveMs; easing.type: root.launcherMoveEasing } }
@@ -4160,7 +4390,7 @@ Item {
         }
       }
 
-      // Not under a full-screen view: the card is not drawn there.
+      // Not under a view: the card is not drawn there.
       MouseArea { anchors.fill: parent; enabled: !root.overlayActive; onClicked: {} }
 
       Item {
@@ -4338,9 +4568,9 @@ Item {
                      && event.modifiers === Qt.ControlModifier
                      && (event.key === Qt.Key_F || event.key === Qt.Key_S || event.key === Qt.Key_L)) {
             if (event.key === Qt.Key_F) fileCtl.cycleFileFilter()
+            else if (event.key === Qt.Key_S) root.nextFileSort()
             else {
-              if (event.key === Qt.Key_S) fileCtl.fileSortMode = FileSearch.nextSortMode(fileCtl.fileSortMode)
-              else fileCtl.fileDisplayLimit = FileSearch.nextDisplayLimit(fileCtl.fileDisplayLimit)
+              fileCtl.fileDisplayLimit = FileSearch.nextDisplayLimit(fileCtl.fileDisplayLimit)
               root.selectedIndex = 0
               root.rebuildDisplay()
             }
@@ -4437,8 +4667,8 @@ Item {
         ConfirmDialog {
           id: deleteConfirm
 
-          // Over the card, or over the full-screen view that covers it (its
-          // keys come from keyCatcher either way).
+          // Over the card, or over the view that covers it (its keys come
+          // from keyCatcher either way).
           parent: root.overlayActive ? dialogLayer : keyCatcher
           anchors.fill: parent
           opened: root.deleteConfirmOpen
@@ -4460,7 +4690,7 @@ Item {
       Flickable {
         id: cardContent
         clip: true
-        // Under a full-screen view the pointer is the view's.
+        // Under a view the pointer is the view's.
         enabled: !root.overlayActive
         contentWidth: width
         contentHeight: contentColumn.implicitHeight
@@ -4483,7 +4713,7 @@ Item {
             // and synced on every keystroke for nothing. Only these two:
             // the tabs and footer feed the card's size (by their visible),
             // and the card must come back (the ? sheet, AI) where it was.
-            visible: !root.overlayActive
+            visible: root.cardFilled
             width: parent.width
             height: root.headerHeight
             radius: root.cornerRadius
@@ -4515,6 +4745,25 @@ Item {
               }
             }
 
+            // The form Alt+F went to, for a moment. With a footer, that says it.
+            // Short of room this is cut, not the prompt.
+            Text {
+              id: formSign
+              objectName: "formSign"
+              textFormat: Text.PlainText
+              visible: root.hintAtEnd && root.positionHint !== "" && !root.filterText && !footer.wanted
+              text: root.positionHint
+              color: root.foreground
+              opacity: 0.5
+              font.family: root.fontFamily
+              font.pixelSize: root.scaledFont(Style.font.caption)
+              width: Math.max(0, Math.min(implicitWidth, searchText.width - searchText.implicitWidth - Style.space(12)))
+              elide: Text.ElideRight
+              anchors.right: searchText.right
+              anchors.rightMargin: Style.space(4)
+              anchors.verticalCenter: parent.verticalCenter
+            }
+
             Text {
               id: searchGlyph
               textFormat: Text.PlainText
@@ -4540,8 +4789,7 @@ Item {
               readonly property real textEnd: searchText.x + (root.filterText ? Math.min(searchText.contentWidth, searchText.width) : 0)
               readonly property int cellWidth: Math.max(2, Math.round(searchText.font.pixelSize * 0.55))
               // A focused form field draws its own caret.
-              visible: root.opened && root.cursorStyle !== "none" && (root.cursorWhenEmpty || root.filterText !== "")
-                       && !root.formEditing
+              visible: root.caretWanted && !root.formEditing
               width: root.cursorStyle === "beam" ? Math.max(2, Math.round(searchText.font.pixelSize / 8)) : cellWidth
               height: Math.round(searchText.font.pixelSize * 1.15)
               x: root.answerForm ? formLine.x + Math.min(formRow.width, formLine.width) + 1
@@ -4549,7 +4797,7 @@ Item {
               anchors.verticalCenter: parent.verticalCenter
               // Over the placeholder a filled block stays see-through enough
               // to leave its letter readable.
-              opacity: (!root.cursorBlink || cursorBlink.on)
+              opacity: root.caretOn
                 ? (!root.filterText && (root.cursorStyle === "block") ? 0.5 : 0.85) : 0
 
               Rectangle {
@@ -4564,7 +4812,7 @@ Item {
 
               CursorBlink {
                 id: cursorBlink
-                active: (searchCursor.visible || root.formEditing) && root.cursorBlink
+                active: (root.caretWanted || root.formEditing) && root.cursorBlink
               }
               Connections {
                 target: root
@@ -4574,6 +4822,7 @@ Item {
 
             Text {
               id: searchText
+              objectName: "formQuery"
               textFormat: Text.PlainText
               anchors.left: searchGlyph.visible ? searchGlyph.right : parent.left
               // Empty: the placeholder starts after the cursor block.
@@ -4583,7 +4832,7 @@ Item {
               anchors.verticalCenter: parent.verticalCenter
               // Bounded like the rows: the prompt comes from whoever invoked
               // the dmenu, and the title from the JSONC.
-              text: MenuModel.sanitizeText(root.filterText || root.positionHint || root.promptText())
+              text: MenuModel.sanitizeText(root.filterText || (root.hintAtEnd ? "" : root.positionHint) || root.promptText())
               color: root.foreground
               // Kept for its layout while a form draws the line instead.
               opacity: root.answerForm ? 0 : root.filterText ? 1 : 0.58
@@ -4658,7 +4907,7 @@ Item {
                       width: Math.max(2, Math.round(pieceText.font.pixelSize / 8))
                       height: Math.round(pieceText.font.pixelSize * 1.15)
                       color: root.foreground
-                      opacity: (!root.cursorBlink || cursorBlink.on) ? 0.85 : 0
+                      opacity: root.caretOn ? 0.85 : 0
                     }
                   }
                 }
@@ -4701,7 +4950,7 @@ Item {
           Item {
             width: parent.width
             height: root.visibleRowsHeight
-            visible: height > 0 && !root.overlayActive
+            visible: height > 0 && root.cardFilled
 
             // Ctrl+?: every key, in groups, in the look's type
             // (KeySheetPanel). Loaded only while open, so the results area
@@ -4813,7 +5062,7 @@ Item {
               visible: !root.gridActive && !aiCtl.isAiMode
               // Under a full-screen view the card's rows are not drawn: build
               // none, or every keystroke would build each row twice.
-              model: root.overlayActive ? null : displayModel
+              model: root.cardFilled ? displayModel : null
               clip: true
               spacing: root.rowSpacing
               boundsBehavior: Flickable.StopAtBounds
@@ -5161,13 +5410,20 @@ Item {
             // query changes, and a new list would rebuild every keycap.
             readonly property string keysText: JSON.stringify(root.footerKeys())
             readonly property var keys: JSON.parse(keysText)
-            visible: !root.dmenuActive && (settingsStore.error !== "" || (root.tabsActive && !root.compact && !aiCtl.isAiMode))
+            readonly property bool wanted: !root.dmenuActive && (settingsStore.error !== "" || (root.tabsActive && !root.compact && !aiCtl.isAiMode))
+            visible: footer.wanted
             width: parent.width
-            implicitHeight: footerKeyRow.visible ? footerKeyRow.implicitHeight + Style.space(8) : footerText.implicitHeight
+            // A hint takes the keycaps' place for a moment and keeps their
+            // height, so the card does not change size under it and back.
+            property real keysHeight: 0
+            onKeysTextChanged: if (keysText === "[]" && root.positionHint === "") footer.keysHeight = 0
+            readonly property bool hinting: !footerKeyRow.visible && root.positionHint !== "" && settingsStore.error === "" && footer.keysHeight > 0
+            implicitHeight: footerKeyRow.visible ? footerKeyRow.implicitHeight + Style.space(8)
+              : footer.hinting ? Math.max(footer.keysHeight + Style.space(8), footerText.implicitHeight) : footerText.implicitHeight
 
             // A hairline, then keycaps.
             Rectangle {
-              visible: footerKeyRow.visible
+              visible: footerKeyRow.visible || footer.hinting
               width: parent.width
               height: Style.spacing.hairline
               color: Util.alpha(root.foreground, 0.12)
@@ -5176,6 +5432,7 @@ Item {
             Row {
               id: footerKeyRow
               visible: footer.keys.length > 0
+              onImplicitHeightChanged: if (implicitHeight > 0) footer.keysHeight = implicitHeight
               anchors.horizontalCenter: parent.horizontalCenter
               anchors.bottom: parent.bottom
               spacing: Style.space(14)
@@ -5209,6 +5466,7 @@ Item {
             Text {
               id: footerText
               visible: !footerKeyRow.visible
+              y: footer.hinting ? Math.max(0, Math.round(footer.height - (footer.keysHeight + height) / 2)) : 0
               width: parent.width
               textFormat: Text.PlainText
               text: settingsStore.error || root.positionHint || root.footerHints()
@@ -5224,22 +5482,153 @@ Item {
       }
     }
 
-    // The look's full-screen view (lookView), over the card.
-    Loader {
-      id: lookViewLoader
+    // Where the form on show sits: the card's box, a card-sized view's own
+    // frame (FormView.frame), or the whole screen.
+    function viewFrame() {
+      if (root.overlayActive && lookViewLoader.item && lookViewLoader.item.frame !== undefined) {
+        var f = lookViewLoader.item.frame
+        if (f.width > 0 && f.height > 0) return f
+      }
+      if (root.overlayActive) return Qt.rect(0, 0, panel.width, panel.height)
+      return Qt.rect(card.x, card.y, card.width, card.height)
+    }
+
+    // The look's views (lookView), over the card, in two slots: the form on
+    // show, and the look's other form built ahead and kept hidden, so Alt+F
+    // swaps the two instead of building one while the passage waits. The
+    // form left behind stays built for the way back; during the passage it
+    // is what fades out (no picture of it is taken).
+    component ViewSlot: Loader {
+      id: viewSlot
+      required property int index
+      property string file: ""
+      readonly property bool isLive: lookViewLoader.liveSlot === viewSlot.index
+      readonly property bool isLeaving: lookViewLoader.leavingSlot === viewSlot.index
+      // Frames left to draw a view just built ahead, too faintly to see, so
+      // its first draw (text, icons) is not on a passage.
+      property int warm: 0
       anchors.fill: parent
-      visible: root.overlayActive
+      enabled: viewSlot.isLive
+      visible: viewSlot.isLive ? root.overlayActive : (viewSlot.isLeaving || viewSlot.warm > 0)
+      opacity: viewSlot.isLive ? Math.max(formMotionLayer.active ? formMotionLayer.faint : 0, formMotionLayer.reveal)
+        : viewSlot.isLeaving ? formMotionLayer.leave : formMotionLayer.faint
+      // `ahead`: built in the background, a little per frame.
+      function put(f, ahead) {
+        // Emptied first: a Loader turned synchronous while it compiles loses
+        // the properties it was given, and the view then fails to load.
+        viewSlot.source = ""
+        viewSlot.asynchronous = ahead
+        viewSlot.file = f
+        if (f) viewSlot.setSource(Qt.resolvedUrl(f), { menu: root, model: displayModel })
+      }
+      // A view that fails to load leaves the card (overlayActive waits for
+      // Ready), and says why.
+      onStatusChanged: {
+        if (status === Loader.Error) console.warn("omarchy-menu-omni: look view failed to load: " + viewSlot.file)
+        if (status === Loader.Ready && !viewSlot.isLive) viewSlot.warm = 3
+      }
+      FrameAnimation { running: viewSlot.warm > 0; onTriggered: viewSlot.warm-- }
+      // The rows: the view on show (or leaving) always has them; the one
+      // built ahead has them from Alt going down (Alt+F may follow) until you
+      // type or change tab, so nobody else pays for rows they do not see.
+      readonly property bool follows: viewSlot.isLive || viewSlot.isLeaving || lookViewLoader.spareFollows
+      Binding {
+        target: viewSlot.item
+        property: "model"
+        value: viewSlot.follows ? displayModel : lookViewLoader.noRows
+        when: viewSlot.item !== null
+      }
+      Binding {
+        target: viewSlot.item
+        property: "follows"
+        value: viewSlot.follows
+        when: viewSlot.item !== null && viewSlot.item.follows !== undefined
+      }
+      onFollowsChanged: if (viewSlot.follows && !viewSlot.isLive && viewSlot.item) viewSlot.warm = 3
+    }
+    Item {
+      id: lookViewLoader
+      objectName: "lookViewLoader"
+      anchors.fill: parent
+      property int liveSlot: -1
+      property int leavingSlot: -1
+      // Whether the view built ahead has the rows (ViewSlot.follows).
+      property bool spareFollows: false
+      readonly property ListModel noRows: ListModel {}
+      function letGo() { lookViewLoader.spareFollows = false }
+      Connections {
+        target: root
+        function onFilterTextChanged() { lookViewLoader.letGo() }
+        function onActiveTabChanged() { lookViewLoader.letGo() }
+        function onActiveMenuChanged() { lookViewLoader.letGo() }
+        function onOpenedChanged() { lookViewLoader.letGo() }
+        function onAltHeldChanged() { if (root.altHeld) lookViewLoader.spareFollows = true }
+      }
+      readonly property var liveLoader: lookViewLoader.liveSlot === 0 ? slotA : lookViewLoader.liveSlot === 1 ? slotB : null
+      // The view on show, as one Loader had it.
+      readonly property var item: lookViewLoader.liveLoader ? lookViewLoader.liveLoader.item : null
+      readonly property int status: lookViewLoader.liveLoader ? lookViewLoader.liveLoader.status : Loader.Null
+      function slot(i) { return i === 0 ? slotA : slotB }
+      // Puts the view of root.lookView on show.
       function load() {
-        if (root.lookView) setSource(Qt.resolvedUrl(root.lookView), { menu: root, model: displayModel })
-        else source = ""
+        var file = root.lookView
+        var prev = lookViewLoader.liveSlot
+        var hit = !file ? -1 : slotA.file === file ? 0 : slotB.file === file ? 1 : -1
+        var build = !!file && hit < 0
+        if (build) hit = prev === 0 ? 1 : 0
+        // On show before it is built, so the view knows it opens (viewEntering).
+        if (prev !== hit) lookViewLoader.leavingSlot = formMotionLayer.active ? prev : -1
+        lookViewLoader.liveSlot = hit
+        // Not built yet, half built ahead, or failed: built now.
+        if (hit >= 0 && (build || lookViewLoader.slot(hit).status !== Loader.Ready)) lookViewLoader.slot(hit).put(file, false)
+        spareTimer.restart()
+      }
+      // The look's other form, built while the menu stands open; a slot with
+      // nothing of this look's in it is emptied.
+      function buildSpare() {
+        if (!panel.visible || formMotionLayer.active) return
+        var spare = lookViewLoader.liveSlot === 0 ? 1 : 0
+        var other = Looks.otherForm(root.look, root.form)
+        var file = other === root.form || root.dmenuActive ? "" : Looks.viewFile(root.look, other)
+        if (file === root.lookView) file = ""
+        if (lookViewLoader.liveSlot < 0 && file && (slotA.file === file || slotB.file === file)) return
+        var slot = lookViewLoader.slot(spare)
+        if (slot.file !== file || slot.status === Loader.Error) slot.put(file, true)
+      }
+      Timer { id: spareTimer; interval: 400; onTriggered: lookViewLoader.buildSpare() }
+      Connections {
+        target: panel
+        function onVisibleChanged() { if (panel.visible) spareTimer.restart() }
+      }
+      Connections {
+        target: formMotionLayer
+        function onActiveChanged() {
+          if (formMotionLayer.active) return
+          lookViewLoader.leavingSlot = -1
+          spareTimer.restart()
+        }
       }
       Connections {
         target: root
-        function onLookViewChanged() { lookViewLoader.load() }
+        // Once per turn: loading style.json sets the look and the form one
+        // after the other, and a view built for the moment between would be
+        // thrown away at once. (A change of form loads at once; this then
+        // finds the view already on show.)
+        function onLookViewChanged() { Qt.callLater(lookViewLoader.load) }
       }
+      ViewSlot { id: slotA; index: 0 }
+      ViewSlot { id: slotB; index: 1 }
     }
 
-    // The uninstall dialog, over a full-screen view.
+    // A change of form (Alt+F): the parts of both forms in flight.
+    FormMotion {
+      id: formMotionLayer
+      objectName: "formMotion"
+      menu: root
+      onActiveChanged: if (!active) root.passageEnded()
+    }
+
+    // The uninstall dialog, over a view.
     Item { id: dialogLayer; anchors.fill: parent; z: 30 }
   }
 }

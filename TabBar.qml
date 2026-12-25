@@ -216,6 +216,9 @@ Item {
     required property var chipData
     required property bool bold
     required property bool lit
+    // The label's mark for a change of form (FormMotion), on the words
+    // themselves so the tab lands where they are drawn.
+    property string mark: ""
     spacing: Style.space(6)
 
     // Wayfinder's stations: a stop ring in place of the icon.
@@ -243,6 +246,9 @@ Item {
     }
 
     Text {
+      objectName: label.mark
+      // Wayfinder's active tab is dark on its filled capsule (FormMotion).
+      readonly property bool formOwn: label.owner.tabStyle === "station" && label.bold
       textFormat: Text.PlainText
       text: label.owner.caseLabel(label.chipData.label)
       color: label.lit ? label.owner.litColor : label.owner.foreground
@@ -307,6 +313,8 @@ Item {
         ChipLabel {
           id: chipRow
           anchors.centerIn: parent
+          // Marked for a change of form (FormMotion): the tab flies to its place.
+          mark: "formTab:" + chip.modelData.id
           owner: bar
           chipData: chip.modelData
           bold: chip.active
@@ -332,6 +340,9 @@ Item {
           ChipLabel {
             x: chipRow.x - litClip.x
             y: chipRow.y - litClip.y
+            // Under the highlight this is the label you see, so it is the one
+            // that flies; dark on Wayfinder's capsule it could not be read.
+            mark: chip.active && bar.tabStyle !== "station" ? "formTab:" + chip.modelData.id : ""
             owner: bar
           chipData: chip.modelData
             bold: chip.active

@@ -46,11 +46,18 @@ Item {
   // Also when the view is made already visible (Alt+L to Axis with the
   // menu open): no visibleChanged comes then, and the lines would stay unset.
   function drawLines() { axis.reach = 0; drawIn.restart() }
-  onVisibleChanged: if (visible) axis.drawLines()
-  Component.onCompleted: if (visible) axis.drawLines()
+  // Drawn in as the menu opens; otherwise (built ahead, or brought in by a
+  // change of form, which draws them itself) drawn already.
+  function enter() {
+    if (axis.menu.viewEntering(axis)) axis.drawLines()
+    else { drawIn.stop(); axis.reach = 1 }
+  }
+  onVisibleChanged: if (visible) axis.enter()
+  Component.onCompleted: if (visible) axis.enter()
   NumberAnimation { id: drawIn; target: axis; property: "reach"; from: 0; to: 1; duration: 160; easing.type: Easing.OutExpo }
 
   Rectangle {
+    objectName: "formLineH"
     y: axis.crossY
     x: axis.crossX * (1 - axis.reach)
     width: axis.width * axis.reach
@@ -59,6 +66,7 @@ Item {
   }
 
   Rectangle {
+    objectName: "formLineV"
     x: axis.crossX
     y: axis.crossY * (1 - axis.reach)
     height: axis.height * axis.reach
@@ -82,6 +90,7 @@ Item {
   // The query, standing on the line; its faint reflection below it.
   Text {
     id: queryText
+    objectName: "formQuery"
     visible: !axis.sys || axis.sheet
     readonly property bool empty: !axis.menu.filterText && !axis.sheet
     x: Math.round(axis.crossX * 0.14)
@@ -98,8 +107,10 @@ Item {
   }
 
   Rectangle {
-    visible: !axis.sys && !axis.sheet && !queryText.empty && axis.menu.opened
-    x: queryText.x + Math.min(queryText.contentWidth, queryText.width) + Style.space(6)
+    // The caret. With nothing typed it stands before the placeholder.
+    visible: !axis.sys && !axis.sheet && axis.menu.caretWanted
+    opacity: axis.menu.caretOn ? 1 : 0
+    x: queryText.empty ? queryText.x - Style.space(8) : queryText.x + Math.min(queryText.contentWidth, queryText.width) + Style.space(6)
     width: Math.max(2, Math.round(queryText.font.pixelSize / 28))
     height: Math.round(queryText.font.pixelSize * 0.8)
     y: axis.crossY - height - Style.space(4)
