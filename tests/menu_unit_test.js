@@ -462,6 +462,7 @@ eq(Tabs.sectionHeader("bogus"), "", "sectionHeader of an unknown id is empty")
 const home = "/home/u"
 const argv = FileSearch.buildArgv("a.b (c", FileSearch.FILE_FILTERS[1], false, home)
 eq(argv[0], "fd", "argv starts with fd")
+eq(argv[argv.indexOf("--threads") + 1], "2", "a search leaves the other cores to what is drawn")
 assert(argv.indexOf("--and") !== -1, "multiple terms are ANDed")
 eq(argv[argv.indexOf("--") + 1], "[aáàãâä]\\.b", "the first term is escaped and accent-folded")
 eq(argv[argv.indexOf("--and") + 1], "\\([cç]", "later terms ride on --and, escaped too")
