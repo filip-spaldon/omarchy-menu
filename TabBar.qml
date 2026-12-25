@@ -1,11 +1,13 @@
 import QtQuick
 import qs.Commons
 import "KeySheet.js" as KeySheet
+import "Tabs.js" as Tabs
 
 // The row of tab chips under the search field. Purely presentational: the
 // menu owns which tab is active and what switching means; this only draws
-// the chips and reports clicks. A Flow, so a narrow card (style.json
-// "cardWidth") wraps the chips onto a second line instead of spilling out.
+// the chips and reports clicks. Chips a little too long for one line are
+// drawn tighter (Tabs.fitLine); a Flow, so a card too narrow for that
+// (style.json "cardWidth") wraps them instead of spilling out.
 //
 // The active highlight is one pill drawn under the Flow rather than a fill
 // on each chip, so a tab switch slides it from the old chip to the new one.
@@ -32,6 +34,7 @@ Item {
   property bool icons: true                  // the tab icons
   property real labelDim: 0.8                // inactive labels
   property real pad: Style.space(bar.hasCounts ? 13 : 20)
+  readonly property int ringSize: Math.round(bar.fontSize * 0.7)  // a station's stop
   property color chipIdle: Util.alpha(bar.foreground, 0.07)
   property color chipHover: Util.alpha(bar.accent, 0.10)
   // The accent colour travels with the highlight (the lit copy of a label,
@@ -94,20 +97,28 @@ Item {
   }
   TextMetrics { id: countSlot; font.family: bar.fontFamily; font.pixelSize: Math.round(bar.fontSize * 0.85); text: bar.countPattern }
   readonly property real countSlotWidth: countSlot.advanceWidth
-  // Whether every tab's count fits on one line. Measured from the labels
-  // alone (chip.fullWidth does not depend on which counts show), so hiding
-  // counts can never feed back into this. When they do not fit, only the
-  // active tab keeps its count.
-  readonly property real naturalWidth: {
-    var w = 0
+  // How the chips are drawn so that they stay on one line: { pad, gap,
+  // icons, counts }. Worked out from what each chip's parts measure, which
+  // does not depend on which of them show, so it can never feed back into
+  // itself.
+  readonly property var fit: {
+    var chips = []
     var n = bar.chipsVersion >= 0 ? repeater.count : 0
     for (var i = 0; i < n; i++) {
       var c = repeater.itemAt(i)
-      if (c) w += c.fullWidth
+      if (c) chips.push({ label: c.labelWidth, icon: c.iconWidth, count: c.countWidth, active: c.active })
     }
-    return w + Math.max(0, n - 1) * Style.space(6)
+    return Tabs.fitLine(chips, bar.width, {
+      pad: bar.pad, leastPad: Math.min(bar.pad, Style.space(10)), gap: Style.space(6), leastGap: Style.space(4),
+      // Wayfinder's stop rings stay: they are the look, not decoration.
+      dropIcons: bar.icons
+    })
   }
-  readonly property bool showAllCounts: bar.naturalWidth <= bar.width
+  // Apart, so that a new fit with the same values redraws nothing.
+  readonly property real chipPad: bar.fit.pad
+  readonly property real chipGap: bar.fit.gap
+  readonly property bool iconsFit: bar.fit.icons
+  readonly property bool countsFit: bar.fit.counts
 
   signal tabClicked(string id)
 
@@ -221,7 +232,7 @@ Item {
     // Wayfinder's stations: a stop ring in place of the icon.
     Rectangle {
       visible: label.owner.tabStyle === "station"
-      width: Math.round(label.owner.fontSize * 0.7)
+      width: label.owner.ringSize
       height: width
       radius: width / 2
       color: "transparent"
@@ -232,7 +243,7 @@ Item {
 
     Text {
       textFormat: Text.PlainText
-      visible: label.owner.icons
+      visible: label.owner.icons && label.owner.iconsFit
       text: label.chipData.icon
       color: label.lit ? label.owner.litColor : label.owner.foreground
       opacity: label.lit ? 1 : 0.7
@@ -257,7 +268,7 @@ Item {
     // The count: the bar's slot width, tabular digits.
     Text {
       readonly property var count: label.owner.counts[label.chipData.id]
-      visible: count !== undefined && (label.owner.showAllCounts || label.bold)
+      visible: count !== undefined && (label.owner.countsFit || label.bold)
       width: label.owner.countSlotWidth
       horizontalAlignment: Text.AlignLeft
       font.features: ({ "tnum": 1 })
@@ -274,7 +285,7 @@ Item {
   Flow {
     id: flow
     width: bar.width
-    spacing: Style.space(6)
+    spacing: bar.chipGap
 
     Repeater {
       id: repeater
@@ -289,16 +300,16 @@ Item {
         required property int index
         readonly property bool active: chip.modelData.id === bar.activeTab
 
-        // Counts widen the chips; tighter padding keeps six on one line.
-        readonly property real pad: bar.pad
-        width: chipRow.implicitWidth + chip.pad
-        // The chip's width with its count showing, measured from the label
-        // (bold, the widest it gets), for the bar's fit check.
+        width: chipRow.implicitWidth + bar.chipPad
+        // What the chip's parts take up (the label in bold, the widest it
+        // gets), for the bar's fit. The icon is measured as drawn: one from
+        // a fallback font is wider than its TextMetrics say.
         TextMetrics { id: labelSize; font.family: bar.fontFamily; font.pixelSize: bar.fontSize; font.weight: Font.DemiBold; text: bar.caseLabel(chip.modelData.label) }
-        TextMetrics { id: iconSize; font.family: bar.fontFamily; font.pixelSize: bar.fontSize; text: bar.icons ? (chip.modelData.icon || "") : "" }
-        readonly property real fullWidth: labelSize.advanceWidth + chip.pad
-          + (iconSize.text ? iconSize.advanceWidth + Style.space(6) : 0)
-          + (bar.counts[chip.modelData.id] !== undefined ? bar.countSlotWidth + Style.space(6) : 0)
+        Text { id: iconSize; visible: false; textFormat: Text.PlainText; font.family: bar.fontFamily; font.pixelSize: bar.fontSize; text: bar.icons ? (chip.modelData.icon || "") : "" }
+        readonly property real labelWidth: labelSize.advanceWidth
+        readonly property real iconWidth: bar.tabStyle === "station" ? bar.ringSize + Style.space(6)
+          : (iconSize.text ? iconSize.implicitWidth + Style.space(6) : 0)
+        readonly property real countWidth: bar.counts[chip.modelData.id] !== undefined ? bar.countSlotWidth + Style.space(6) : 0
         height: chipRow.implicitHeight + Style.space(10)
         radius: height / 2
         // The active fill is the sliding highlight underneath.

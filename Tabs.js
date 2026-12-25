@@ -140,6 +140,37 @@ function cycleTab(id, delta, tabs) {
   return list[((index + delta) % count + count) % count].id
 }
 
+// How a row of chips `width` wide is drawn: { pad, gap, icons, counts }.
+// `chips` say what their parts take up: { label, icon, count, active }, the
+// icon and the count with the space before them. A row that is too long
+// gives up, in this order, the counts of the tabs not in use, padding and
+// gaps down to the least, and the icons -- all of them, so a tab switch
+// never moves its neighbours. What still does not fit wraps at full size:
+// two roomy lines read better than two tight ones.
+// opts: { pad, leastPad, gap, leastGap, dropIcons }
+function fitLine(chips, width, opts) {
+  var n = chips.length, labels = 0, icons = 0, counts = 0, shown = 0
+  for (var i = 0; i < n; i++) {
+    labels += chips[i].label
+    icons += chips[i].icon
+    counts += chips[i].count
+    if (chips[i].active) shown += chips[i].count
+  }
+  var gaps = Math.max(0, n - 1)
+  var full = labels + icons + n * opts.pad + gaps * opts.gap
+  if (full + counts <= width) return { pad: opts.pad, gap: opts.gap, icons: true, counts: true }
+  var whole = { pad: opts.pad, gap: opts.gap, icons: true, counts: false }
+  if (full + shown <= width) return whole
+  // A pixel to spare: widths are fractions, and a sum that is right on the
+  // edge can still wrap.
+  var room = width - 1 - labels - shown - gaps * opts.leastGap
+  if (room - icons >= n * opts.leastPad)
+    return { pad: Math.min(opts.pad, (room - icons) / n), gap: opts.leastGap, icons: true, counts: false }
+  if (opts.dropIcons && room >= n * opts.leastPad)
+    return { pad: Math.min(opts.pad, room / n), gap: opts.leastGap, icons: false, counts: false }
+  return whole
+}
+
 // A resolved route id to { tab, menu }. The bare summon (SUPER + SPACE) is
 // "root" and opens the launcher on All (Menu.qml puts the "openTab" choice
 // in its place, see openTabFor); "apps" (SUPER + ALT + SPACE) opens the
@@ -272,6 +303,7 @@ if (typeof module !== "undefined") {
     tabIndex: tabIndex,
     isTab: isTab,
     cycleTab: cycleTab,
+    fitLine: fitLine,
     tabForRoute: tabForRoute,
     shortcutSwitchesDestination: shortcutSwitchesDestination,
     rootShortcutTab: rootShortcutTab,

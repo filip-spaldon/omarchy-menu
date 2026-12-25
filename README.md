@@ -615,7 +615,7 @@ the top so the card grows downward. The stock menu itself is
 | Key | Default | Purpose |
 | --- | --- | --- |
 | `fontScale` | `1` | Text and icon scaling (0.5–2) |
-| `cardWidth` | `560` | Width in `Style.space()` units (200–2000); chips wrap when narrow |
+| `cardWidth` | `560` | Width in `Style.space()` units (200–2000); in a narrow card the tabs tighten, then lose their icons, then wrap |
 | `bodyHeight` | `0.6` | Results area as a share of the screen height |
 | `fixedHeight` | `false` | `false` fits the rows; `true` keeps one size while typing and switching tabs |
 | `top` | `0.2` | `"center"`, or the top edge as a share of the screen; `position` wins when set, and saving a position removes it |
