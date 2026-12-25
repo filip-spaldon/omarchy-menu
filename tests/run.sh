@@ -46,15 +46,27 @@ check() {
   esac
 }
 
+# The Qt 6 linter. A plain `qmllint` can be the one of Qt 5 (qt5-declarative),
+# which cannot read these files, so one from PATH has to say that it is Qt 6.
+find_qmllint() {
+  local it
+  if [[ -n ${QMLLINT-} ]]; then echo "$QMLLINT"; return; fi
+  for it in /usr/lib/qt6/bin/qmllint qmllint6 qmllint; do
+    it=$(type -P "$it") && [[ $("$it" --version 2>/dev/null) == "qmllint 6."* ]] && { echo "$it"; return; }
+  done
+}
+
 # Only the exit code says that a file cannot load. The linter's warnings are
 # mostly names it cannot look up outside the shell (about a thousand), so of
 # a failed run only the others are shown.
 lint() {
-  local out qmllint=${QMLLINT:-$(command -v qmllint || echo /usr/lib/qt6/bin/qmllint)}
-  [[ -x $qmllint ]] || { echo "no qmllint (qt6-declarative)"; return 77; }
+  local out qmllint
+  qmllint=$(find_qmllint)
+  [[ -x $qmllint ]] || { echo "no Qt 6 qmllint (qt6-declarative)"; return 77; }
   out=$("$qmllint" ./*.qml 2>&1) && return
   grep -E -A 2 '^(Warning|Error): .*\[syntax' <<<"$out" ||
-    grep -E '^(Warning|Error)' <<<"$out" | grep -vE '\[(unqualified|import|unused-imports)\]$'
+    grep -E '^(Warning|Error)' <<<"$out" | grep -vE '\[(unqualified|import|unused-imports)\]$' ||
+    { echo "$qmllint failed:"; tail -n 5 <<<"$out"; }
   return 1
 }
 
