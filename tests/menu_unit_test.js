@@ -626,6 +626,123 @@ eq(FileSearch.nextDisplayLimit(200), 15, "display limits wrap")
   eq(/root\.shownRows\.rows/.test(height), true, "the card's height reads the rows on show")
 }
 
+// ------------------------------------------------------------- menu files --
+// Omarchy's menu file and the user's own (extensions/omarchy-menu.jsonc)
+// become one tree: reading, merging, and finding a place in it.
+{
+  const read = (text) => MenuModel.parseMenuJsonc(text)
+  const ids = (merged) => merged.itemOrder
+
+  // Reading.
+  const row = read(`{
+    // a comment, then an action with "//" and "/*" inside its text
+    "learn.wiki": { "label": "Wiki", /* here too */ "action": "open 'https://wiki.archlinux.org/*'", },
+  }`)[0]
+  eq([row.id, row.parent, row.kind, row.action], ["learn.wiki", "learn", "action", "open 'https://wiki.archlinux.org/*'"],
+     "comments and trailing commas go, a URL in a string stays")
+  eq(read('{"a": {"label": "say \\"hi\\", // not a comment"}}')[0].label, 'say "hi", // not a comment', "an escaped quote does not end a string")
+  eq(read(String.raw`{"a": {"label": "C:\\", "title": "\"x\""}, // gone: "\"
+    "b": {"label": "B \"b\"",},}`).map((r) => [r.label, r.title]), [["C:\\", '"x"'], ['B "b"', ""]], "an escape covers one character, and strings end where they should")
+  eq(read('{"items": {"mine": {"label": "Mine"}}}').map((r) => r.id), ["mine"], "entries may sit under \"items\"")
+  eq(read('{"a": {"label": "A"}, "b": 3, "c": null, "d": []}').map((r) => r.id), ["a"], "what is not an entry is left out")
+  eq(["a", "a.b", "a.b.c"].map((id) => MenuModel.normalizeItem(id, {}).parent), ["root", "a", "a.b"], "a dotted id names its parent")
+  eq(MenuModel.normalizeItem("mine", { parent: "system" }).parent, "system", "a parent of its own wins")
+  eq([{ action: "x" }, { target: "system" }, {}].map((raw) => MenuModel.normalizeItem("a", raw).kind), ["action", "link", "menu"], "the kind follows from the fields")
+  eq([["a", "", "b"], "one", undefined, 7].map((aliases) => MenuModel.normalizeItem("a", { aliases }).aliases), [["a", "b"], ["one"], [], []], "aliases: a list, one name, or none")
+  const full = { icon: "i", iconFont: "f", label: "l", title: "t", description: "d", action: "a", provider: "p", when: "w", checked: "c", disabled: "x", alt: "o", important: true }
+  const kept = MenuModel.normalizeItem("a", full)
+  eq(Object.keys(full).filter((k) => kept[k] !== full[k]), [], "every field an entry may have is kept")
+
+  // A file caught half written keeps the rows from before.
+  const before = read('{"a": {"label": "A"}}')
+  eq(MenuModel.keepMenuRows(before, '{"a": {"label": ', false) === before, true, "a file cut off in the middle keeps the rows")
+  eq(["[1]", "null", "3", "{} {}"].map((text) => MenuModel.keepMenuRows(before, text, false) === before), [true, true, true, true], "so does a file that is no menu at all")
+  eq(MenuModel.keepMenuRows(before, "", true) === before, true, "the shipped file is never empty: rows kept")
+  eq(MenuModel.keepMenuRows(before, "// all gone\n", false), [], "the user's own file may be emptied")
+  eq(MenuModel.keepMenuRows(before, '{"b": {"label": "B"}}', true).map((r) => r.id), ["b"], "a whole file replaces them")
+
+  // Merging the two.
+  const shipped = read(`{
+    "system": { "label": "System", "aliases": ["power-menu"] },
+    "system.lock": { "label": "Lock", "icon": "L", "action": "lock" },
+    "system.reboot": { "label": "Reboot", "action": "reboot", "aliases": ["restart_now"] },
+    "learn": { "label": "Learn", "aliases": ["lock-help"] },
+    "learn.wiki": { "label": "Wiki", "action": "wiki" }
+  }`)
+  const own = read(`{
+    "system.lock": { "label": "Lock it", "action": "my-lock" },
+    "system.nap": { "label": "Nap", "action": "nap" },
+    "work": { "label": "Work" },
+    "work.mail": { "label": "Mail", "action": "mail" }
+  }`)
+  const merged = MenuModel.mergeMenuSources(shipped, own, "Los")
+  const { items, itemOrder } = merged
+  eq(ids(merged), ["root", "system", "system.lock", "system.reboot", "learn", "learn.wiki", "system.nap", "work", "work.mail"],
+     "own entries come after the shipped ones, a changed one keeps its place")
+  eq(itemOrder.map((id) => items[id].order), itemOrder.map((_, i) => i), "every row knows its place")
+  eq([items["system.lock"].label, items["system.lock"].action, items["system.lock"].icon], ["Lock it", "my-lock", ""],
+     "an own entry replaces the shipped one whole: a field left out is gone")
+  eq([items["system.nap"].parent, items["work.mail"].parent], ["system", "work"], "own entries go into shipped menus and into own ones")
+  eq([items.root.label, items.root.parent, items.root.kind], ["Los", "", "menu"], "the root row is added, named by the catalog")
+  eq(MenuModel.mergeMenuSources([], []).items.root.label, "Go", "and without a catalog")
+  eq(MenuModel.mergeMenuSources(shipped, read('{"root": {"label": "Mine"}}'), "Los").items.root.label, "Mine", "the user's own root name stays")
+  eq(ids(MenuModel.mergeMenuSources(null, undefined)), ["root"], "no files, still a menu")
+  eq(ids(MenuModel.mergeMenuSources([null, { label: "no id" }], read('{"a": {}}'))), ["root", "a"], "a row without an id is left out")
+  eq(shipped.find((r) => r.id === "system.lock").label, "Lock", "merging leaves the shipped rows as they were")
+
+  // Installed apps and provider rows go in and out of the merged tree.
+  const app = (id, label) => ({ id, label, kind: "app", parent: "apps", aliases: ["system"] })
+  const withApps = MenuModel.mergeAppRows(items, itemOrder, [app("app:zen", "Zen"), app("app:vim", "Vim"), app("app:zen", "Zen again"), null])
+  eq(ids(withApps).slice(-2), ["app:zen", "app:vim"], "apps go last, one row for an id listed twice")
+  eq([withApps.items["app:zen"].label, withApps.items["app:vim"].order], ["Zen", withApps.itemOrder.length - 1], "the first of the two stays")
+  eq(items["app:zen"] === undefined && !itemOrder.includes("app:zen"), true, "the maps handed in are not written to")
+  const rescanned = MenuModel.mergeAppRows(withApps.items, withApps.itemOrder.concat("lost"), [app("app:vim", "Vim")])
+  eq(ids(rescanned), itemOrder.concat("app:vim"), "a rescan drops the apps that are gone, and an id with no row behind it")
+  const provided = (id) => ({ id, label: id, kind: "action", parent: "learn" })
+  const once = MenuModel.swapProviderRows(withApps.items, withApps.itemOrder, "learn", [provided("learn.a"), provided("learn.b")])
+  const twice = MenuModel.swapProviderRows(once.items, once.itemOrder, "learn", [provided("learn.b"), provided("learn.wiki")])
+  eq(ids(twice), withApps.itemOrder.concat("learn.b"), "a provider's new rows replace its old ones")
+  eq([twice.items["learn.b"].providerMenu, twice.items["learn.wiki"].label], ["learn", "Wiki"], "but never a row that was there without it")
+
+  // Finding a menu by its name.
+  const route = (name) => MenuModel.resolveRoute(withApps.items, withApps.itemOrder, name)
+  eq(["", "go", "menu", undefined].map(route), ["root", "root", "root", "root"], "no name is the root")
+  eq([route("system.lock"), route("SYSTEM")], ["system.lock", "system"], "an id, in any case")
+  eq([route("power-menu"), route("Power_Menu"), route("restart-now")], ["system", "system", "system.reboot"], "an alias, with - or _")
+  eq(MenuModel.resolveRoute(items, ["lost"].concat(itemOrder), "restart-now"), "system.reboot", "an id with no row behind it is passed over")
+  eq(route("system"), "system", "an app that lists the word does not take the route")
+  eq(MenuModel.resolveRoute(items, itemOrder, "nowhere"), "nowhere", "an unknown name is handed on as it is")
+  const shadow = MenuModel.mergeMenuSources(shipped, read('{"mine": {"label": "M", "aliases": ["learn"]}}'))
+  eq(MenuModel.resolveRoute(shadow.items, shadow.itemOrder, "learn"), "learn", "an id beats another entry's alias")
+
+  // Where an entry sits.
+  eq(["root", "system", "work.mail"].map((id) => MenuModel.depthFor(items, id)), [0, 0, 1], "depth below the root's own rows")
+  eq([MenuModel.pathFor(items, "work.mail"), MenuModel.pathFor(items, "root")], ["Work › Mail", ""], "the path reads from the top")
+  eq([["work.mail", "work"], ["work.mail", "system"], ["work", "work"], ["work", "root"], ["root", "root"]].map((p) => MenuModel.isDescendantOf(items, p[0], p[1])),
+     [true, false, false, true, false], "inside a menu, not in another, not in itself")
+  eq([MenuModel.childCount(items, itemOrder, "system"), MenuModel.childCount(items, itemOrder, "system.lock")], [3, 0], "a menu counts its own rows")
+  const loop = MenuModel.mergeMenuSources(read('{"a": {"label": "A", "parent": "b"}, "b": {"label": "B", "parent": "a"}}'), [])
+  eq([MenuModel.isDescendantOf(loop.items, "a", "system"), MenuModel.isVisible(loop.items, loop.itemOrder, {}, loop.items.a)], [false, false],
+     "two menus inside each other end, and are not shown")
+
+  // What is shown.
+  const shown = (id, whenResults, from) => MenuModel.isVisible((from || merged).items, (from || merged).itemOrder, whenResults || {}, (from || merged).items[id])
+  const guarded = MenuModel.mergeMenuSources(read(`{
+    "empty": { "label": "Empty" },
+    "filled": { "label": "Filled", "provider": "apps" },
+    "menu": { "label": "Menu" },
+    "menu.a": { "label": "A", "action": "a", "when": "has a" },
+    "jump": { "label": "Jump", "target": "menu" },
+    "astray": { "label": "Astray", "target": "nowhere" }
+  }`), [])
+  eq(["empty", "filled", "menu", "jump", "astray"].map((id) => shown(id, {}, guarded)), [false, true, true, true, false], "a menu shows when there is something in it")
+  eq(["menu.a", "menu", "jump"].map((id) => shown(id, { "menu.a": false }, guarded)), [false, false, false], "a failed \"when\" hides the row, and a menu left with nothing")
+  eq(shown("menu.a", { "menu.a": undefined }, guarded), true, "a \"when\" not answered yet hides nothing")
+  const marked = MenuModel.normalizeItem("i", { label: "Zed", checked: "c", disabled: "d" })
+  eq([MenuModel.labelFor(marked, {}, {}), MenuModel.labelFor(marked, { i: true }, {}), MenuModel.labelFor(marked, {}, { i: true })], ["Zed", "Zed ✓", "Zed ✓"], "checked or already installed: the same mark")
+  eq([MenuModel.isDisabled({ i: true }, marked), MenuModel.isDisabled({ i: false }, marked), MenuModel.isDisabled({ a: true }, MenuModel.normalizeItem("a", {}))], [true, false, false], "only an entry with a \"disabled\" of its own goes dim")
+}
+
 // --------------------------------------------------------- untrusted text --
 
 const rlo = String.fromCharCode(0x202e)
