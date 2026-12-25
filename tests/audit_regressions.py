@@ -261,8 +261,16 @@ class IndexTests(unittest.TestCase):
 def stopped(pid):
     try:
         return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):  # gone before the open, or before the read
         return True
+
+
+def soon_stopped(pid, seconds=2):
+    """A killed process takes a moment to go."""
+    deadline = time.monotonic() + seconds
+    while not stopped(pid) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return stopped(pid)
 
 
 class SupervisorTests(unittest.TestCase):
@@ -272,12 +280,12 @@ import os,signal,time
 signal.signal(signal.SIGTERM,signal.SIG_IGN)
 child=os.fork()
 if child==0:
-    time.sleep(6)
+    time.sleep(30)
     os._exit(0)
 print(str(os.getpid())+' '+str(child),flush=True)
 """
-        code += {"cancel": "time.sleep(6)", "timeout": "time.sleep(6)",
-                 "overflow": "print('x'*5000,flush=True);time.sleep(6)",
+        code += {"cancel": "time.sleep(30)", "timeout": "time.sleep(30)",
+                 "overflow": "print('x'*5000,flush=True);time.sleep(30)",
                  "normal": "os._exit(0)"}[kind]
         argv = helper("guard", 10000, 1024, 1000, 4096, "--", "python3", "-u", "-c", code)
         if kind == "timeout":
@@ -292,7 +300,7 @@ print(str(os.getpid())+' '+str(child),flush=True)
                 p.send_signal(signal.SIGTERM)
             p.communicate(timeout=4)
             self.assertEqual(p.returncode, {"normal": 0, "cancel": 143, "overflow": 143, "timeout": 124}[kind])
-            self.assertTrue(all(stopped(pid) for pid in owned), f"surviving children: {owned}")
+            self.assertTrue(all([soon_stopped(pid) for pid in owned]), f"surviving children: {owned}")
         finally:
             if p.poll() is None:
                 p.kill()

@@ -818,12 +818,22 @@ eq(Settings.readFileCommand("/p", 10, 3).slice(-3), ["--", "/p", "10"], "read pa
   const self = MenuModel.parseProcessList(listed, "", 100000).find((p) => p.pid === process.pid)
   assert(self && self.start === startOf(process.pid), "the listing reports each process's /proc start time")
 
+  // Something the system does a moment later: looked at again until it is so,
+  // for up to five seconds on a busy machine.
+  const soon = (is) => {
+    for (let i = 0; i < 100 && !is(); i++) spawnSync("sleep", ["0.05"])
+    return is()
+  }
+
   // A process that names itself to look like extra fields: perl's $0 sets
-  // the kernel comm. It must list as itself, with its own pid and start.
-  const odd = spawn("perl", ["-e", '$0 = "x) 9 9 (y"; sleep 30'], { stdio: "ignore" })
-  spawnSync("sleep", ["0.3"])
-  const oddListed = MenuModel.parseProcessList(execFileSync("bash", ["-c", MenuModel.PROCESS_LIST_SCRIPT], { encoding: "utf8" }), "x) 9", 8, true)
-  eq(oddListed.map((p) => [p.pid, p.start, p.name]), [[odd.pid, startOf(odd.pid), "x) 9 9 (y"]], "a name made to look like fields lists as itself")
+  // the kernel comm (15 characters at most). It must list as itself, with
+  // its own pid and start. Its pid is in the name, so that another run of
+  // this suite does not find this one's process.
+  const odd = spawn("perl", ["-e", '$0 = "x$$) 9 (y"; sleep 30'], { stdio: "ignore" })
+  const oddName = "x" + odd.pid + ") 9 (y"
+  soon(() => fs.readFileSync("/proc/" + odd.pid + "/comm", "utf8").trim() === oddName)
+  const oddListed = MenuModel.parseProcessList(execFileSync("bash", ["-c", MenuModel.PROCESS_LIST_SCRIPT], { encoding: "utf8" }), oddName, 8, true)
+  eq(oddListed.map((p) => [p.pid, p.start, p.name]), [[odd.pid, startOf(odd.pid), oddName]], "a name made to look like fields lists as itself")
   odd.kill("SIGKILL")
 
   const child = spawn("sleep", ["30"], { stdio: "ignore" })
@@ -832,8 +842,7 @@ eq(Settings.readFileCommand("/p", 10, 3).slice(-3), ["--", "/p", "10"], "read pa
   assert(alive(child.pid), "the process whose pid only matched is left alone")
   eq(kill("not-a-target"), 2, "a malformed target is refused")
   eq(kill(child.pid + ":" + start), 0, "the listed process is signalled")
-  spawnSync("sleep", ["0.2"])
-  assert(!alive(child.pid) || fs.readFileSync("/proc/" + child.pid + "/stat", "utf8").includes(") Z "), "the listed process is gone")
+  assert(soon(() => !alive(child.pid) || fs.readFileSync("/proc/" + child.pid + "/stat", "utf8").includes(") Z ")), "the listed process is gone")
   child.kill("SIGKILL")
 
   const gone = spawnSync("sh", ["-c", "echo $$"], { encoding: "utf8" }).stdout.trim()
