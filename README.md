@@ -399,8 +399,8 @@ Typing alone sends no request.
 ![AI agent selector](docs/media/ai.png)
 
 In AI mode the tab bar lists the installed agents instead of the tabs
-(Claude, Codex, Pi — whichever CLIs are on `PATH`; Pi also runs local
-models). One is always
+(Claude, Codex, Antigravity, Pi — whichever CLIs are on `PATH`; Pi also runs
+local models). One is always
 preselected, so Enter asks straight away; Tab / Shift+Tab or Ctrl+1…n switches
 agent, handy when one has run out of usage. Switching cancels a running
 answer, and the last pick is remembered in `state.json` as `aiAgent`.
@@ -441,8 +441,14 @@ Install and authenticate the chosen CLI separately.
 | Claude | WebSearch and WebFetch only, strict empty MCP configuration, restricted mode |
 | Codex | Read-only sandbox and hosted web search. No MCP servers, account connectors (apps), plugins, browser or computer use, hooks, memories or image generation (`--ignore-user-config`, `mcp_servers={}`, `--disable …`) |
 | Pi | No tools, extensions or skills |
-| Antigravity (agy) | Disabled: its headless run cannot be kept away from its MCP servers and plugins |
+| Antigravity (agy, 1.6.4) | Standalone default execution mode with strict tool permissions and terminal sandboxing. Session rules deny MCP tool calls, shell commands, file reads and writes, direct URL fetches, browser actions, and downloads. Agent memory, slash expansion, and custom title and status-line commands are disabled. Built-in web search remains available. |
 | OpenCode | Disabled: tool removal cannot be enforced by this adapter |
+
+Antigravity can load workspace instructions and configured plugins, MCP
+servers, and hooks. Hooks can run scripts outside the agent tool permission
+checks. Built-in tools that lack permission checks, such as subagent invocation
+and image generation, can be available depending on the CLI configuration
+and model.
 
 The agent's output is bounded before it reaches the shell: a small Perl relay
 between the CLI and the menu drops any output line over 1 MiB (terminated or

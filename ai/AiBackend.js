@@ -211,14 +211,14 @@ function beginGeneration(promptText) {
     // default-agent system but that don't yet have a headless adapter here.
     // This is far better UX than a generic "unsupported agent" error that
     // implies the user made a mistake in ai.json.
-    var knownOmarchyAgents = ["gemini", "copilot", "grok", "omp", "crush"]
+    var knownOmarchyAgents = ["copilot", "grok", "omp", "crush"]
     var isKnownOmarchy = knownOmarchyAgents.indexOf(runtimeConfig.agent) !== -1
     var errorMsg = isKnownOmarchy
       ? runtimeConfig.agent + " does not yet support headless AI mode. " +
-        "Switch your Omarchy agent to claude, codex, agy, opencode, or pi " +
+        "Switch your Omarchy agent to claude, codex, agy, or pi " +
         "(or set \"agent\" in ~/.local/state/omarchy-menu-omni/ai.json)."
       : "Unsupported agent \"" + runtimeConfig.agent + "\" — check ai.json. " +
-        "Supported agents: claude, codex, agy, opencode, pi."
+        "Supported agents: claude, codex, agy, pi."
     session = {
       generation: gen,
       adapterId: runtimeConfig.agent,
@@ -268,7 +268,8 @@ function beginGeneration(promptText) {
   // user can read it from /proc): the caller writes `input` to the child's
   // stdin and closes it.
   var argv = adapter.buildRun(promptText, sessionRef, runtimeConfig)
-  return { generation: gen, argv: wrapForGroup(argv), input: promptText + "\n" }
+  var input = adapter.buildInput ? adapter.buildInput(promptText) : promptText + "\n"
+  return { generation: gen, argv: wrapForGroup(argv), input: input }
 }
 
 function isStale(gen) {

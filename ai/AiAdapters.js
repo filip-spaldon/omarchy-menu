@@ -8,6 +8,7 @@
 //   capabilities                    { continuity, modelOverride, webSearchDetection, resumeBeforeExit }
 //   createSessionRef()              caller-generated session id, or null
 //   buildRun(prompt, sessionRef, config)     -> argv (array of strings)
+//   buildInput(prompt)                      -> stdin payload (optional)
 //   buildResume(sessionRef, config)          -> argv (array of strings)
 //   parseLine(line, parserState)             -> array of normalized events
 //   classifyFailure(exitCode, stderrText)    -> { message, kind } | null
@@ -332,38 +333,43 @@ var agyAdapter = {
   id: "agy",
   label: "Antigravity",
   binary: "agy",
-  // agy has no switch that takes its MCP servers and plugins away for one
-  // run (--mode plan --sandbox limits edits and the terminal, not MCP), so it
-  // is not started headless from here, like opencode. The adapter stays so
-  // it can come back once agy gains such a switch.
-  disabledReason: "Antigravity is disabled for AI search: its headless run cannot be kept away from MCP servers and plugins. " +
-    "Use claude, codex or pi (set \"agent\" in ~/.local/state/omarchy-menu-omni/ai.json).",
+  promptViaStdin: true,
   capabilities: {
-    continuity: "caller-id",
+    continuity: "returned-id",
     modelOverride: true,
-    webSearchDetection: false,
+    webSearchDetection: true,
     resumeBeforeExit: false
   },
 
-  createSessionRef: function() { return uuidv4() },
+  createSessionRef: function() { return null },
 
-  // Flag-order gotcha (verified against the real CLI): --print/--prompt is a
-  // VALUE-TAKING flag, not a boolean switch — "Alias for --print" per
-  // `agy --help`. Putting a positional prompt after `--print --conversation
-  // <uuid> ...` makes --print swallow the literal string "--conversation" as
-  // the prompt and every other token becomes a stray positional, so agy runs
-  // with a garbage prompt (confirmed via a real transcript inspection: the
-  // model actually received "--conversation" as its request). The prompt
-  // MUST be the argv element immediately following --print.
   buildRun: function(prompt, sessionRef, config) {
-    var argv = ["agy", "--conversation", sessionRef, "--print", prompt, "--output-format", "stream-json"]
-    // Plan mode: agy answers but does not act -- asked to write a file or
-    // run a command it drafts a plan and waits for an approval that never
-    // comes in print mode. --sandbox restricts its terminal on top.
-    argv.push("--mode", "plan", "--sandbox")
+    // An empty agentMode selects the CLI's default execution mode without
+    // inheriting auto or accept-edits. Plan mode needs slash expansion.
+    // search_web has no permission requirement, unlike direct URL fetches.
+    var settings = {
+      agentMode: "",
+      toolPermission: "strict",
+      allowNonWorkspaceAccess: false,
+      statusLine: { enabled: false },
+      title: { enabled: false },
+      permissions: {
+        deny: [
+          "mcp(*)", "command(*)", "read_file(*)", "write_file(*)",
+          "read_url(*)", "execute_url(*)", "download_url(*)"
+        ]
+      }
+    }
+    var argv = ["agy", "--input-format", "stream-json", "--output-format", "stream-json",
+      "--no-server", "--sandbox", "--disable-slash-commands", "--disable-memory",
+      "--settings", JSON.stringify(settings)]
     if (config && config.model) argv.push("--model", config.model)
     if (config && config.effort) argv.push("--effort", config.effort)
     return argv
+  },
+
+  buildInput: function(prompt) {
+    return JSON.stringify({ event: "user", message: { content: prompt } }) + "\n"
   },
 
   buildResume: function(sessionRef, config) {
@@ -372,20 +378,6 @@ var agyAdapter = {
     return argv
   },
 
-  // Schema verified against a real successful `agy --conversation <uuid>
-  // --print '<prompt>' --output-format stream-json` run (corrected argv
-  // order above):
-  //   {"event":"init","conversation_id":"...","init":{...}}
-  //   {"event":"step_update","step_update":{"conversation_id":"...","step_index":0,"state":"DONE","step_type":"user_input"}}
-  //   {"event":"step_update","step_update":{...,"step_type":"checkpoint","duration_seconds":...}}
-  //   {"event":"step_update","step_update":{...,"step_type":"agent_response","text_delta":"OK\n",...}}
-  //   {"event":"result","result":{"conversation_id":"...","status":"SUCCESS","response":"OK\n",...}}
-  //
-  // Confirmed 4/4: agy does NOT honor the caller-supplied --conversation
-  // uuid — it silently substitutes its own id and only warns on stderr
-  // ("conversation \"<uuid>\" not found"). The init event's conversation_id
-  // is therefore the ONLY authoritative sessionRef; it always overrides
-  // whatever caller-generated uuid seeded buildRun's argv.
   parseLine: function(line, ps) {
     var obj = safeParse(line)
     if (obj === undefined || obj === null || typeof obj !== "object") return []
@@ -393,7 +385,8 @@ var agyAdapter = {
     var kind = obj.event
 
     if (kind === "init") {
-      if (typeof obj.conversation_id === "string" && obj.conversation_id.length > 0) {
+      if (!ps.sessionCaptured && typeof obj.conversation_id === "string" && obj.conversation_id.length > 0) {
+        ps.sessionCaptured = true
         events.push({ type: "session", sessionRef: obj.conversation_id })
       }
       events.push({ type: "activity", activity: "thinking" })
@@ -407,14 +400,9 @@ var agyAdapter = {
           events.push({ type: "text", text: step.text_delta })
           ps.finalText = (ps.finalText || "") + step.text_delta
         }
-      } else if (step.step_type === "tool_call" || step.step_type === "tool_use") {
-        var toolName = String(step.tool || step.name || "").toLowerCase()
-        if (toolName.indexOf("search") !== -1 || toolName.indexOf("web") !== -1) {
-          events.push({ type: "tool", tool: "web_search" })
-          events.push({ type: "activity", activity: "searching" })
-        } else {
-          events.push({ type: "activity", activity: "thinking" })
-        }
+      } else if (step.step_type === "tool" && step.tool_name === "search_web") {
+        events.push({ type: "tool", tool: "web_search" })
+        events.push({ type: "activity", activity: "searching" })
       } else {
         events.push({ type: "activity", activity: "thinking" })
       }
@@ -466,7 +454,7 @@ var opencodeAdapter = {
   // (`--agent plan` depends on that agent's configured permissions), so it is
   // not started headless from here. AiBackend turns this into an error row.
   disabledReason: "OpenCode is disabled for AI search: its headless run cannot be limited to read-only tools. " +
-    "Use claude, codex or pi (set \"agent\" in ~/.local/state/omarchy-menu-omni/ai.json).",
+    "Use claude, codex, agy or pi (set \"agent\" in ~/.local/state/omarchy-menu-omni/ai.json).",
   capabilities: {
     continuity: "returned-id",
     modelOverride: true,

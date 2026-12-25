@@ -152,7 +152,7 @@ function drainToReady(maxTicks) {
 // Prompt privacy: a runnable adapter never puts the question in argv (every
 // local user can read argv from /proc); it is written to stdin. The adapters
 // that cannot take it there are refused by beginGeneration.
-for (const id of ["claude", "codex", "pi"]) {
+for (const id of ["claude", "codex", "agy", "pi"]) {
   const adapter = AiAdapters.get(id)
   const secret = "\"'; $(echo hi) `uname` | ; \n secret-question"
   const argv = adapter.buildRun(secret, null, AiConfig.defaults())
@@ -164,9 +164,9 @@ eq(AiAdapters.get("claude").buildRun("q", null, AiConfig.defaults()).slice(0, 2)
 eq(AiAdapters.get("codex").buildRun("q", null, AiConfig.defaults()).slice(-1), ["-"], "codex exec - reads stdin")
 eq(AiAdapters.get("pi").buildRun("q", null, AiConfig.defaults()).slice(-1), ["-p"], "pi -p with no message reads stdin")
 
-// The adapters kept for when they return (agy, opencode) still build argv
-// with the prompt as one literal element.
-for (const id of ["agy", "opencode"]) {
+// The disabled OpenCode adapter still builds argv with the prompt as one
+// literal element.
+for (const id of ["opencode"]) {
   const adapter = AiAdapters.get(id)
   assert(adapter !== null, "adapter registered: " + id)
   const nasty = "\"'; $(echo hi) `uname` | ; \n中文 🚀"
@@ -248,23 +248,17 @@ for (const id of ["agy", "opencode"]) {
 }
 
 {
-  // Antigravity: argv order and event schema below are both verified
-  // against a real successful `agy --conversation <uuid> --print '<prompt>'
-  // --output-format stream-json` run (the task's originally-specified flag
-  // order is broken — --print/--prompt is value-taking, not boolean, so it
-  // swallows the next token as the prompt; see AiAdapters.js buildRun).
   const adapter = AiAdapters.get("agy")
-
-  const argv = adapter.buildRun("hello", "caller-uuid", AiConfig.defaults())
-  const printIdx = argv.indexOf("--print")
-  eq(argv[printIdx + 1], "hello", "agy buildRun binds the prompt as --print's own value, not a trailing positional")
-  assert(argv.indexOf("--conversation") < printIdx, "agy buildRun places --conversation before --print")
+  eq(adapter.capabilities.continuity, "returned-id", "agy receives the conversation ID from the CLI")
+  eq(adapter.createSessionRef(), null, "agy does not assign a conversation ID")
+  assert(adapter.capabilities.webSearchDetection, "agy advertises web search detection")
 
   const ps = {}
   let text = ""
-  let sawSession = null
+  const sessions = []
   const lines = [
     '{"event":"init","conversation_id":"real-id-456","init":{"cwd":"/tmp","tools":[]}}',
+    '{"event":"init","conversation_id":"other-id"}',
     '{"event":"step_update","step_update":{"conversation_id":"real-id-456","step_index":0,"state":"DONE","step_type":"user_input"}}',
     '{"event":"step_update","step_update":{"conversation_id":"real-id-456","step_index":1,"state":"DONE","step_type":"checkpoint","duration_seconds":1.64}}',
     '{"event":"step_update","step_update":{"conversation_id":"real-id-456","step_index":2,"state":"ACTIVE","step_type":"agent_response","text_delta":"OK"}}',
@@ -274,12 +268,22 @@ for (const id of ["agy", "opencode"]) {
   for (const line of lines) {
     for (const ev of adapter.parseLine(line, ps)) {
       if (ev.type === "text") text += ev.text
-      if (ev.type === "session") sawSession = ev.sessionRef
+      if (ev.type === "session") sessions.push(ev.sessionRef)
     }
   }
-  eq(sawSession, "real-id-456", "agy adapter takes conversation_id from the init event as authoritative")
+  eq(sessions, ["real-id-456"], "agy captures only the first init conversation ID")
   eq(text, "OK\n", "agy adapter reconstructs streamed text from real step_update.agent_response.text_delta events")
   eq(ps.finalText, "OK\n", "agy adapter stashes the result.response text as a fallback")
+
+  const searchStep = { event: "step_update", step_update: { step_type: "tool", tool_name: "search_web" } }
+  eq(adapter.parseLine(JSON.stringify(searchStep), ps), [
+    { type: "tool", tool: "web_search" },
+    { type: "activity", activity: "searching" }
+  ], "agy recognizes the built-in search_web tool")
+  searchStep.step_update.tool_name = "grep_search"
+  eq(adapter.parseLine(JSON.stringify(searchStep), ps), [
+    { type: "activity", activity: "thinking" }
+  ], "agy does not mistake other search tools for web search")
 
   const cls = adapter.classifyFailure(0,
     'jetski: no output produced — a tool required the "command" permission that headless mode cannot prompt for, so it was auto-denied.')
@@ -602,36 +606,26 @@ for (const id of ["agy", "opencode"]) {
 }
 
 {
-  // Agy-style caller-id continuity + handoff argv, including the
-  // conversation_id override gotcha end to end.
-  // agy is disabled for headless runs; its parsing is still exercised here
-  // with the gate lifted, so the adapter keeps working for when it returns.
-  const agyAdapter = AiAdapters.get("agy")
-  const agyReason = agyAdapter.disabledReason
-  delete agyAdapter.disabledReason
-  agyAdapter.promptViaStdin = true
-  AiBackend.loadConfig(JSON.stringify({ agent: "agy" }))
+  AiBackend.loadConfig(JSON.stringify({ agent: "agy", model: "test-model", efforts: { agy: "xhigh" } }))
   AiBackend.cancel()
-  const g = AiBackend.beginGeneration("zebra test")
+  const prompt = '-private question with "quotes"\nand a second line'
+  const g = AiBackend.beginGeneration(prompt)
   const gen = g.generation
-  const callerUuid = g.argv[g.argv.indexOf("--conversation") + 1]
-  assert(/^[0-9a-f-]{36}$/i.test(callerUuid), "agy generation pre-seeds a caller UUID into argv")
+  assert(!g.argv.some(arg => arg.includes("private question")), "agy generation keeps the prompt out of argv")
+  assert(!g.argv.includes("--conversation"), "agy starts without a conversation argument")
+  eq(AiBackend.snapshot().sessionRef, null, "agy has no session ID before init")
+  eq(g.input.split("\n"), [JSON.stringify({ event: "user", message: { content: prompt } }), ""],
+    "agy sends one stdin event preserving leading dashes, quotes and newlines")
 
   AiBackend.handleLine(gen, JSON.stringify({ event: "init", conversation_id: "server-assigned-id" }))
-  AiBackend.handleLine(gen, JSON.stringify({ event: "step_update", step_update: { conversation_id: "server-assigned-id", step_index: 1, state: "DONE", step_type: "agent_response", text_delta: "ZEBRA" } }))
-  // Even a 5-char answer is paced through the typewriter now, so the exit
-  // lands in Draining and a few ticks are needed to reach Ready.
+  AiBackend.handleLine(gen, JSON.stringify({ event: "step_update", step_update: { step_type: "agent_response", text_delta: "ZEBRA" } }))
   AiBackend.handleExit(gen, 0)
   const snap = drainToReady()
-  eq(snap.state, "ready", "a tiny answer still settles to Ready after its typewriter ticks")
-  eq(snap.sessionRef, "server-assigned-id", "server-reported conversation_id overrides the caller-supplied uuid")
-  assert(snap.sessionRef !== callerUuid, "handoff never uses the caller uuid when the server reported a different id")
-
-  const resumeArgv = AiBackend.buildHandoffArgv()
-  assert(resumeArgv.indexOf("server-assigned-id") !== -1, "handoff argv resumes the server-confirmed id, not the caller guess")
-  assert(resumeArgv.indexOf(callerUuid) === -1, "handoff argv never references the stale caller uuid")
-  agyAdapter.disabledReason = agyReason
-  delete agyAdapter.promptViaStdin
+  eq(snap.state, "ready", "agy reaches Ready after the typewriter drains")
+  eq(snap.sessionRef, "server-assigned-id", "agy saves the session ID returned by init")
+  eq(snap.rawText, "ZEBRA", "agy streams the answer")
+  eq(AiBackend.buildHandoffArgv(), ["agy", "--conversation", "server-assigned-id", "--model", "test-model"],
+    "agy resumes the returned conversation with interactive settings")
 }
 
 {
@@ -672,12 +666,13 @@ for (const id of ["agy", "opencode"]) {
   AiBackend.loadConfig(JSON.stringify({ model: null }))
   // Bypass validation to simulate a config file that predates a removed
   // agent, or a future config with a still-unknown id after validation.
-  AiBackend.getConfig().agent = "some-future-cli"
+  AiBackend.getConfig().agent = "gemini"
   AiBackend.cancel()
   const g = AiBackend.beginGeneration("test")
   assert(g.argv === null, "unsupported agent never produces a spawn argv")
   const snap = AiBackend.snapshot()
   eq(snap.state, "error", "unsupported agent lands directly in error state")
+  assert(snap.errorMessage.startsWith('Unsupported agent "gemini"'), "removed Gemini CLI is treated as unknown")
   assert(snap.canHandoff === false, "unsupported agent never allows handoff")
 }
 
@@ -685,10 +680,6 @@ for (const id of ["agy", "opencode"]) {
   // Antigravity's real observed failure mode: exit code 0, zero stdout
   // lines, permission-wall stderr. Must still land in Error, not silently
   // look like an empty success.
-  const agyAdapter = AiAdapters.get("agy")
-  const agyReason = agyAdapter.disabledReason
-  delete agyAdapter.disabledReason
-  agyAdapter.promptViaStdin = true
   AiBackend.loadConfig(JSON.stringify({ agent: "agy" }))
   AiBackend.cancel()
   const g = AiBackend.beginGeneration("zero output test")
@@ -698,8 +689,6 @@ for (const id of ["agy", "opencode"]) {
   const snap = AiBackend.handleExit(gen, 0)
   eq(snap.state, "error", "zero-stdout + exit-0 is still classified as a failure, never a silent empty success")
   eq(snap.errorKind, "permission", "the real agy permission-wall stderr is classified correctly end to end")
-  agyAdapter.disabledReason = agyReason
-  delete agyAdapter.promptViaStdin
 }
 
 {
@@ -1165,16 +1154,29 @@ for (const id of ["agy", "opencode"]) {
   assert(pi.indexOf("--no-tools") !== -1, "pi headless run has no tools")
   assert(pi.indexOf("--no-extensions") !== -1 && pi.indexOf("--no-skills") !== -1, "pi headless run loads no extensions or skills")
 
-  const agy = AiAdapters.get("agy").buildRun("q", "uuid", { effort: "low" })
-  eq(agy[agy.indexOf("--mode") + 1], "plan", "agy headless run is in plan mode (answers, does not act)")
-  assert(agy.indexOf("--sandbox") !== -1, "agy headless run is sandboxed")
-  eq(agy[agy.indexOf("--effort") + 1], "low", "agy passes the configured effort")
-  eq(agy[agy.indexOf("--print") + 1], "q", "agy restrictions never displace the prompt")
-  assert(agy.indexOf("--dangerously-skip-permissions") === -1, "agy never skips permissions")
+  const agy = AiAdapters.get("agy").buildRun("q", null, { model: "m", effort: "max" })
+  eq(agy[agy.indexOf("--input-format") + 1], "stream-json", "agy reads NDJSON")
+  eq(agy[agy.indexOf("--output-format") + 1], "stream-json", "agy streams NDJSON")
+  for (const flag of ["--sandbox", "--no-server", "--disable-slash-commands", "--disable-memory"]) {
+    assert(agy.includes(flag), "agy headless run passes " + flag)
+  }
+  const agySettings = JSON.parse(agy[agy.indexOf("--settings") + 1])
+  eq(agySettings.agentMode, "", "agy selects the default execution mode instead of a configured auto mode")
+  eq(agySettings.toolPermission, "strict", "agy uses the strict permission preset")
+  eq(agySettings.allowNonWorkspaceAccess, false, "agy does not opt into non-workspace access")
+  eq(agySettings.statusLine.enabled, false, "agy disables the custom status-line command")
+  eq(agySettings.title.enabled, false, "agy disables the custom title command")
+  eq(agySettings.permissions.deny,
+    ["mcp(*)", "command(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)"],
+    "agy denies MCP, shell, file access, direct URL access, browser actions, and downloads")
+  eq(agy[agy.indexOf("--model") + 1], "m", "agy passes the configured model")
+  eq(agy[agy.indexOf("--effort") + 1], "max", "agy passes the configured effort")
+  for (const flag of ["--mode", "--print", "--dangerously-skip-permissions"]) {
+    assert(!agy.includes(flag), "agy headless run omits " + flag)
+  }
 
   assert(!!AiAdapters.get("opencode").disabledReason, "opencode is disabled for headless runs")
-  assert(!!AiAdapters.get("agy").disabledReason, "agy is disabled for headless runs (no way to drop its MCP servers)")
-  eq(AiBackend.selectableAgents().map((a) => a.id), ["claude", "codex", "pi"], "only claude, codex and pi are offered")
+  eq(AiBackend.selectableAgents().map(a => a.id), ["claude", "codex", "agy", "pi"], "the four runnable agents are offered")
   AiBackend.loadConfig(JSON.stringify({ agent: "opencode" }), "")
   const g = AiBackend.beginGeneration("q")
   eq(g.argv, null, "a disabled adapter never produces an argv to spawn")
@@ -1187,7 +1189,6 @@ for (const id of ["agy", "opencode"]) {
 {
   AiBackend.loadConfig(JSON.stringify({ agent: "claude", model: "opus" }), "")
   eq(AiBackend.selectableAgents().map(a => a.id).indexOf("opencode"), -1, "disabled adapters are never offered")
-  assert(AiBackend.selectableAgents().length >= 3, "claude, codex and pi are offered")
   eq(AiBackend.setAgent("codex"), true, "switching to an enabled agent succeeds")
   eq(AiBackend.getConfig().agent, "codex", "the switched agent is used")
   eq(AiBackend.getConfig().model, null, "a model pinned for another agent is dropped")

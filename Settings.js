@@ -100,7 +100,7 @@ var STATE_MAX_BYTES = 65536
 var AGENT_EFFORTS = {
   claude: ["", "low", "medium", "high", "xhigh", "max"],
   codex: ["", "minimal", "low", "medium", "high", "xhigh"],
-  agy: ["", "low", "medium", "high"],
+  agy: ["", "none", "low", "medium", "high", "xhigh", "max"],
   opencode: [""],
   pi: ["", "off", "minimal", "low", "medium", "high", "xhigh", "max"]
 }
