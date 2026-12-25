@@ -243,7 +243,9 @@ function buildRootArgv(query, filter, wantDirs, wantFiles, paths) {
 function fdArgv(query, filter, types, follow, extraExcludes, paths) {
   // --print0: a file name may contain a newline; NUL cannot occur in one, so
   // each path arrives whole and no name can pose as another path.
-  var argv = ["fd", "--color=never", "--print0", "-i", "--no-ignore"]
+  // Two threads: by default fd takes every core, and there are two of them (files and
+  // folders), so every frame drawn meanwhile was late. It is no faster for it either.
+  var argv = ["fd", "--threads", "2", "--color=never", "--print0", "-i", "--no-ignore"]
   if (follow) argv.push("--follow")
   argv.push("--max-results", String(MAX_RESULTS))
   for (var y = 0; y < types.length; y++) argv.push("--type", types[y])
