@@ -44,14 +44,26 @@ Local fixes on top of the merge:
 ## Validation
 
 ```bash
-node tests/menu_unit_test.js
-node tests/ai_unit_test.js
-node tests/i18n_test.js
+tests/run.sh
 ```
 
-These suites exercise the JavaScript models, the AI adapters and the
-translation catalogs. Use the live shell to check QML rendering, keyboard
-focus, plugin registration.
+It runs the QML linter over every `*.qml` and then every suite in `tests/`,
+and ends with what failed and what this machine had to skip:
+
+- `menu_unit_test.js`, `ai_unit_test.js`, `i18n_test.js`: the JavaScript
+  models, the AI adapters and the translation catalogs (node, perl).
+- `audit_regressions.py`: the helper programs, with real files and processes
+  (python3, node, perl).
+- `qt_regressions.py`: the cursor and geometry components in the real Qt
+  engine (PySide6).
+- `qmllint` (qt6-declarative): a file with a syntax error or a doubled id,
+  which would not load.
+
+A new `*.js` or `*.py` file in `tests/` is run without being listed anywhere.
+`tests/run.sh --no-skips` fails when something was skipped, for a machine whose
+green tick has to mean that all of it ran.
+Use the live shell to check QML rendering, keyboard focus, plugin
+registration.
 
 ## Safety checklist
 
@@ -162,9 +174,7 @@ marketplace inputs. Validate a clean checkout before publishing:
 
 ```bash
 omarchy plugin validate .
-node tests/menu_unit_test.js
-node tests/ai_unit_test.js
-node tests/i18n_test.js
+tests/run.sh
 ```
 
 The standard installer and updater follow the repository default branch.

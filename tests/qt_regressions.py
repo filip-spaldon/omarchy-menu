@@ -3,10 +3,17 @@
 import os
 from pathlib import Path
 import re
+import sys
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_PLATFORMTHEME", "generic")
+
+try:
+    import PySide6  # noqa: F401
+except ImportError:
+    print("no PySide6")
+    sys.exit(77)  # tests/run.sh: skipped
 
 from PySide6.QtCore import QEvent, QUrl
 from PySide6.QtGui import QGuiApplication
