@@ -1125,6 +1125,35 @@ eq(Settings.readFileCommand("/p", 10, 3).slice(-3), ["--", "/p", "10"], "read pa
   eq(/onItemAdded: bar\.chipsVersion\+\+/.test(bar) && /onItemRemoved: bar\.chipsVersion\+\+/.test(bar), true, "adding or removing a chip bumps chipsVersion")
 }
 
+// ------------------------------------------------------ tabs on one line --
+// A row that is a little too long is drawn tighter before it wraps: counts
+// first, then padding and gaps, then the icons.
+{
+  const opts = { pad: 20, leastPad: 10, gap: 6, leastGap: 4, dropIcons: true }
+  // Three chips: labels 150, icons 60 and counts 45 in all.
+  const chips = [0, 1, 2].map(i => ({ label: 50, icon: 20, count: 15, active: i === 0 }))
+  const length = f => 150 + (f.icons ? 60 : 0) + (f.counts ? 45 : 15) + 3 * f.pad + 2 * f.gap
+  const fit = (width, over) => Tabs.fitLine(chips, width, Object.assign({}, opts, over))
+  const whole = { pad: 20, gap: 6, icons: true, counts: false }
+
+  eq(fit(327), { pad: 20, gap: 6, icons: true, counts: true }, "everything shows where there is room for it")
+  eq(fit(326), whole, "the counts of the other tabs go first")
+  eq(fit(297), whole, "with the active tab's count alone the row still fits as it is")
+  eq(fit(296), { pad: 20, gap: 4, icons: true, counts: false }, "then the gaps give way")
+  const tight = fit(279)
+  assert(tight.icons && tight.gap === 4 && tight.pad === 15, "and the padding with them", JSON.stringify(tight))
+  eq(fit(264), { pad: 10, gap: 4, icons: true, counts: false }, "down to the least padding")
+  const bare = fit(263)
+  assert(!bare.icons && bare.pad > 10, "then the icons go, and the padding has room again", JSON.stringify(bare))
+  eq(fit(204), { pad: 10, gap: 4, icons: false, counts: false }, "the least a row can be")
+  eq(fit(203), whole, "a narrower one wraps, drawn at full size")
+  eq(fit(263, { dropIcons: false }), whole, "a look that keeps its marks wraps sooner")
+  for (let width = 204; width < 340; width++)
+    assert(length(fit(width)) <= width, "the row fits " + width, length(fit(width)))
+  eq(fit(280, { pad: 9, leastPad: 9 }).pad, 9, "padding is never more than the look's own")
+  eq(Tabs.fitLine([], 100, opts), { pad: 20, gap: 6, icons: true, counts: true }, "no tabs, nothing to fit")
+}
+
 // ----------------------------------------------------- roots in results ---
 {
   const home = "/home/u"
